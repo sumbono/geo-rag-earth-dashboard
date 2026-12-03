@@ -1,11 +1,34 @@
 import type { Metadata } from "next";
-import { Space_Grotesk, Inter, JetBrains_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import "../tokens.css";
 import "./globals.css";
 
-const display = Space_Grotesk({ subsets: ["latin"], variable: "--font-display-local", display: "swap", weight: ["500", "600"] });
-const body = Inter({ subsets: ["latin"], variable: "--font-body-local", display: "swap", weight: ["400", "500"] });
-const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-mono-local", display: "swap", weight: ["400", "500"] });
+// Self-hosted latin subsets (next/font/local) instead of next/font/google:
+// the Google loader fetches fonts.googleapis.com at BUILD time and its CSS
+// parse null-crashes when the fetch fails or is rate-limited — that flake
+// failed CI three times (2 PR runs + the PR-7 main run) and equally threatens
+// Coolify deploys. Same variable names as before, so tokens.css and the
+// R-3b layout test are unchanged. Files are Google's variable woff2 (one
+// file per family covers both requested weights).
+const display = localFont({
+  src: [
+    { path: "./fonts/SpaceGrotesk-latin.woff2", weight: "500 600", style: "normal" },
+  ],
+  variable: "--font-display-local",
+  display: "swap",
+});
+const body = localFont({
+  src: [{ path: "./fonts/Inter-latin.woff2", weight: "400 500", style: "normal" }],
+  variable: "--font-body-local",
+  display: "swap",
+});
+const mono = localFont({
+  src: [
+    { path: "./fonts/JetBrainsMono-latin.woff2", weight: "400 500", style: "normal" },
+  ],
+  variable: "--font-mono-local",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
   title: "Geo-RAG Earth Dashboard",
