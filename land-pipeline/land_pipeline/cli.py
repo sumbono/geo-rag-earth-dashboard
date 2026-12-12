@@ -4,6 +4,10 @@ from __future__ import annotations
 
 import argparse
 import sys
+from dataclasses import replace
+from pathlib import Path
+
+from land_pipeline.config import PipelineConfig, load_config
 
 STAGES = ("discover", "select", "accumulate", "zonal", "frames", "package", "all")
 
@@ -30,11 +34,36 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def config_from_args(args: argparse.Namespace) -> PipelineConfig:
+    cfg = load_config(Path(args.config))
+    if args.years:
+        start, _, end = args.years.partition(":")
+        cfg = replace(cfg, years=tuple(range(int(start), int(end) + 1)))
+    if args.out:
+        cfg = replace(cfg, out_dir=Path(args.out))
+    if args.keep_full_res:
+        cfg = replace(cfg, keep_full_res=True)
+    return cfg
+
+
 def main(argv: list[str] | None = None) -> int:
     # argparse exits 2 on an unknown --stage (choices enforcement) and 0 on --help.
     args = build_parser().parse_args(argv)
-    # Stage dispatch is wired by Tasks 2-7; Task 1 only proves the contract.
-    print(f"stage={args.stage} config={args.config} (dispatch not yet wired)")
+    cfg = config_from_args(args)
+
+    if args.stage in ("discover", "all"):
+        from land_pipeline.discover import run_discover
+
+        out = run_discover(cfg)
+        print(f"discover: wrote {out}")
+
+    # Stages select/accumulate/zonal/frames/package are wired by Tasks 3-7.
+    remaining = [s for s in STAGES if s not in ("discover", "all")]
+    if args.stage not in ("discover", "all"):
+        print(f"stage={args.stage} not yet wired (wired so far: discover)")
+    elif args.stage == "all":
+        print(f"all: discover done; remaining stages not yet wired "
+              f"({', '.join(remaining)})")
     return 0
 
 

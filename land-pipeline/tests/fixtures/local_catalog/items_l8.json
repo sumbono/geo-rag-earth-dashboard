@@ -1,0 +1,56 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "stac_version": "1.0.0",
+      "stac_extensions": [],
+      "id": "LC08_L2SP_165043_20200610_02_T1",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[46.0, 24.0], [47.0, 24.0], [47.0, 25.0], [46.0, 25.0], [46.0, 24.0]]]
+      },
+      "bbox": [46.0, 24.0, 47.0, 25.0],
+      "properties": {
+        "datetime": "2020-06-10T05:00:00Z",
+        "platform": "landsat-8",
+        "eo:cloud_cover": 4.0,
+        "landsat:wrs_path": "165",
+        "landsat:wrs_row": "043"
+      },
+      "links": [],
+      "assets": {
+        "red":   {"href": "tests/fixtures/scene_l8_window.tif", "type": "image/tiff; application=geotiff"},
+        "nir08": {"href": "tests/fixtures/scene_l8_window.tif", "type": "image/tiff; application=geotiff"},
+        "lwir11":{"href": "tests/fixtures/scene_l8_window.tif", "type": "image/tiff; application=geotiff"},
+        "qa_pixel": {"href": "tests/fixtures/scene_l8_window.tif", "type": "image/tiff; application=geotiff"}
+      }
+    },
+    {
+      "type": "Feature",
+      "stac_version": "1.0.0",
+      "stac_extensions": [],
+      "id": "LC09_L2SP_165043_20210612_02_T1",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[46.0, 24.0], [47.0, 24.0], [47.0, 25.0], [46.0, 25.0], [46.0, 24.0]]]
+      },
+      "bbox": [46.0, 24.0, 47.0, 25.0],
+      "properties": {
+        "datetime": "2021-06-12T05:00:00Z",
+        "platform": "landsat-9",
+        "eo:cloud_cover": 4.0,
+        "landsat:wrs_path": "165",
+        "landsat:wrs_row": "043"
+      },
+      "links": [],
+      "assets": {
+        "red":   {"href": "tests/fixtures/scene_l8_window.tif", "type": "image/tiff; application=geotiff"},
+        "nir08": {"href": "tests/fixtures/scene_l8_window.tif", "type": "image/tiff; application=geotiff"},
+        "lwir11":{"href": "tests/fixtures/scene_l8_window.tif", "type": "image/tiff; application=geotiff"},
+        "qa_pixel": {"href": "tests/fixtures/scene_l8_window.tif", "type": "image/tiff; application=geotiff"}
+      }
+    }
+  ],
+  "links": []
+}
