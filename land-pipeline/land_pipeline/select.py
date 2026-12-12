@@ -27,6 +27,12 @@ def run_select(cfg: PipelineConfig) -> Path:
     # group: (tile_id, year) -> [item, ...]
     groups: dict[tuple[str, int], list[dict]] = {}
     for item in items:
+        assets = item.get("assets") or {}
+        # L2SR products (SR-only, no thermal band) cannot contribute LST —
+        # 20 of them were in the real manifest and crashed accumulate with
+        # KeyError: 'lwir' (Task 9). LST shortlist = thermal-capable only.
+        if "lwir" not in assets and "lwir11" not in assets:
+            continue
         year = int(item["datetime"][:4])
         groups.setdefault((item["tile_id"], year), []).append(item)
 

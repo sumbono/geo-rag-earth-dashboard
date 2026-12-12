@@ -20,7 +20,8 @@ def _item(item_id: str, month: int, cloud: float) -> dict:
         "path": 13,
         "row": 45,
         "cloud_cover": cloud,
-        "assets": {},
+        "assets": {"red": "r.tif", "nir08": "n.tif",
+                   "lwir": "t.tif", "qa_pixel": "q.tif"},
     }
 
 
@@ -85,3 +86,27 @@ def test_select_raises_when_year_has_no_scenes(cfg_empty_year):
     with pytest.raises(NoScenesError) as ei:
         run_select(cfg_empty_year)
     assert ei.value.args[1] in ("2011",) or isinstance(ei.value.args[0], int)
+
+
+def test_select_skips_scenes_without_thermal_band(select_fixture):
+    # Real-run preflight found 20 L2SR products (SR-only, no lwir/lwir11)
+    # in the manifest — they cannot contribute LST and must not enter the
+    # shortlist (one crashed accumulate with KeyError: 'lwir').
+    cfg = select_fixture
+    manifest_path = cfg.out_dir / "items_manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    manifest["items"].append({
+        "id": "LT05_L2SR_158049_20020807_02_T2",
+        "datetime": "2010-07-15T05:00:00Z",
+        "platform": "landsat-5",
+        "tile_id": TILE,
+        "path": 13,
+        "row": 45,
+        "cloud_cover": 1.0,          # tempting: lowest cloud of all
+        "assets": {"red": "r.tif", "qa_pixel": "q.tif"},  # NO thermal
+    })
+    manifest_path.write_text(json.dumps(manifest))
+
+    data = json.loads(run_select(cfg).read_text())
+    scenes = data["tile_years"][TILE]["2010"]["scenes"]
+    assert "LT05_L2SR_158049_20020807_02_T2" not in scenes
