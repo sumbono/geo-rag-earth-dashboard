@@ -81,15 +81,13 @@ def main(argv: list[str] | None = None) -> int:
         paths = run_frames(cfg)
         print(f"frames: wrote {len(paths)} frames")
 
-    # Stage package is wired by Task 7.
-    wired = ("discover", "select", "accumulate", "zonal", "frames")
-    remaining = [s for s in STAGES if s not in (*wired, "all")]
-    if args.stage not in (*wired, "all"):
-        print(f"stage={args.stage} not yet wired (wired so far: "
-              f"{', '.join(wired)})")
-    elif args.stage == "all":
-        print(f"all: {', '.join(wired)} done; remaining stages not yet wired "
-              f"({', '.join(remaining)})")
+    if args.stage in ("package", "all"):
+        from land_pipeline.package import run_package
+
+        out = run_package(cfg)
+        print(f"package: wrote {out}")
+
+    # Every stage in STAGES is wired as of Task 7.
     return 0
 
 

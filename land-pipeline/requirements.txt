@@ -18,3 +18,4 @@ requests
 # dev
 pytest
 responses
+psycopg[binary]
