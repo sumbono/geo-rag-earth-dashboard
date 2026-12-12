@@ -264,6 +264,9 @@ def run_accumulate(cfg: PipelineConfig) -> Path:
         }
         for tile in sorted(year_tiles):
             if tile in done:
+                # state npz is the authoritative skip record; rewrite a
+                # missing marker so ops can trust the .done files
+                _done_path(cfg, year, tile).write_text("done")
                 continue
             entry = year_tiles[tile]
             scenes = [items[sid] for sid in entry["scenes"]]
