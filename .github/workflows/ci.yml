@@ -185,3 +185,33 @@ jobs:
             apps/web/playwright-report
             apps/web/test-results
           retention-days: 7
+
+  # ── pipeline: land-pipeline offline LST pipeline tests (no network) ─────
+  # Mirrors the api job's mechanics (per plan Task 1): Python 3.12, single
+  # requirements.txt (dev tools included, etl-style), compose db for the
+  # `db`-marked seed tests, pytest without `smoke`. The repo-wide
+  # `ruff check .` step in the api job already covers this directory.
+  pipeline:
+    name: pipeline — land-pipeline pytest (offline)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: land-pipeline/requirements.txt
+
+      - name: Install deps (land-pipeline)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r land-pipeline/requirements.txt
+
+      - name: Start Postgres (compose db)
+        run: docker compose up -d --wait db
+
+      - name: pytest land-pipeline (no smoke)
+        working-directory: land-pipeline
+        run: pytest -q -m "not smoke"
