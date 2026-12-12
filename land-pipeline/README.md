@@ -37,5 +37,9 @@ method → alternate catalog (Earth Search / eodag) → stop and ask.
 - **Admin boundaries:** geoBoundaries — **CC BY-SA 2.0** (verified from the
   API's `boundaryLicense` field). The derived `regions.geojson` ships under
   CC BY-SA 2.0 as well (ShareAlike).
-- **GHSL built-surface:** JRC (see `out/ghsl/` cache README note after first
-  run; final URL recorded here by the Task 4 preflight).
+- **GHSL built-surface:** JRC, **CC BY 4.0** — public AWS mirror bucket
+  `jrc-ghsl` (eu-central-1), COG verified HTTP 200 on 2026-12-12:
+  `https://jrc-ghsl.s3.eu-central-1.amazonaws.com/ghs-built-s/r2023a/54009/100m/2025/GHS_BUILT_S_E2025_GLOBE_R2023A_54009_100_V1_0.tif`
+  (GHS-BUILT-S **R2023A**, epoch E2025, 100 m, EPSG:54009 — the public
+  bucket carries R2023A for `ghs-built-s`; R2025A exists only in the WUP
+  series. Values are m² built per 100 m cell, fraction = DN / 10000).

@@ -1,5 +1,5 @@
 # land-pipeline runtime + dev (single file, etl-style — no requirements-dev)
-pystac-client>=0.17
+pystac-client>=0.9
 planetary-computer
 odc-stac
 xarray

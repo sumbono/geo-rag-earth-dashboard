@@ -1,31 +1,71 @@
 {
-  "type": "FeatureCollection",
-  "features": [
-    {
-      "type": "Feature",
-      "stac_version": "1.0.0",
-      "stac_extensions": [],
-      "id": "LT05_L2SP_165043_20100620_02_T1",
-      "geometry": {
-        "type": "Polygon",
-        "coordinates": [[[46.0, 24.0], [47.0, 24.0], [47.0, 25.0], [46.0, 25.0], [46.0, 24.0]]]
-      },
-      "bbox": [46.0, 24.0, 47.0, 25.0],
-      "properties": {
-        "datetime": "2010-06-20T04:55:00Z",
-        "platform": "landsat-5",
-        "eo:cloud_cover": 4.0,
-        "landsat:wrs_path": "165",
-        "landsat:wrs_row": "043"
-      },
-      "links": [],
-      "assets": {
-        "red":   {"href": "tests/fixtures/scene_l5_window.tif", "type": "image/tiff; application=geotiff"},
-        "nir08": {"href": "tests/fixtures/scene_l5_window.tif", "type": "image/tiff; application=geotiff"},
-        "lwir":  {"href": "tests/fixtures/scene_l5_window.tif", "type": "image/tiff; application=geotiff"},
-        "qa_pixel": {"href": "tests/fixtures/scene_l5_window.tif", "type": "image/tiff; application=geotiff"}
-      }
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "stac_version": "1.0.0",
+   "stac_extensions": [],
+   "id": "LT05_L2SP_166043_20020730_02_T1",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       45.1135507,
+       25.5166271
+      ],
+      [
+       44.7398125,
+       23.9216814
+      ],
+      [
+       46.5890321,
+       23.6503679
+      ],
+      [
+       46.9864409,
+       25.2434987
+      ],
+      [
+       45.1135507,
+       25.5166271
+      ]
+     ]
+    ]
+   },
+   "bbox": [
+    46.67314765594404,
+    24.679923662633303,
+    46.82692832474209,
+    24.820354370579604
+   ],
+   "properties": {
+    "datetime": "2002-07-30T06:58:50.382050Z",
+    "platform": "landsat-5",
+    "eo:cloud_cover": 0.0,
+    "landsat:wrs_path": "165",
+    "landsat:wrs_row": "043"
+   },
+   "links": [],
+   "assets": {
+    "red": {
+     "href": "tests/fixtures/scene_l5_red.tif",
+     "type": "image/tiff; application=geotiff"
+    },
+    "nir08": {
+     "href": "tests/fixtures/scene_l5_nir08.tif",
+     "type": "image/tiff; application=geotiff"
+    },
+    "lwir": {
+     "href": "tests/fixtures/scene_l5_lwir.tif",
+     "type": "image/tiff; application=geotiff"
+    },
+    "qa_pixel": {
+     "href": "tests/fixtures/scene_l5_qa_pixel.tif",
+     "type": "image/tiff; application=geotiff"
     }
-  ],
-  "links": []
+   }
+  }
+ ],
+ "links": []
 }

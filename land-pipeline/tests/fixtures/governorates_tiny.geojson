@@ -1,0 +1,10 @@
+{
+"type": "FeatureCollection",
+"name": "governorates_tiny",
+"crs": { "type": "name", "properties": { "name": "urn:ogc:def:crs:EPSG::32638" } },
+"features": [
+{ "type": "Feature", "properties": { "region_id": "R1", "region_name": "Left half" }, "geometry": { "type": "Polygon", "coordinates": [ [ [ 676965.0, 2730735.0 ], [ 676965.0, 2746095.0 ], [ 669285.0, 2746095.0 ], [ 669285.0, 2730735.0 ], [ 676965.0, 2730735.0 ] ] ] } },
+{ "type": "Feature", "properties": { "region_id": "R2", "region_name": "Right half" }, "geometry": { "type": "Polygon", "coordinates": [ [ [ 684645.0, 2730735.0 ], [ 684645.0, 2746095.0 ], [ 676965.0, 2746095.0 ], [ 676965.0, 2730735.0 ], [ 684645.0, 2730735.0 ] ] ] } },
+{ "type": "Feature", "properties": { "region_id": "R3", "region_name": "Center overlap" }, "geometry": { "type": "Polygon", "coordinates": [ [ [ 678885.0, 2736495.0 ], [ 678885.0, 2740095.0 ], [ 675285.0, 2740095.0 ], [ 675285.0, 2736495.0 ], [ 678885.0, 2736495.0 ] ] ] } }
+]
+}
