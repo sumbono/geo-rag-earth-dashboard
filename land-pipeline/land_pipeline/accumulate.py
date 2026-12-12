@@ -17,6 +17,7 @@ live under out/.
 from __future__ import annotations
 
 import json
+import time
 import warnings
 from pathlib import Path
 
@@ -78,6 +79,24 @@ def _signed(href: str) -> str:
     return href
 
 
+def _open(href: str):
+    """rasterio.open with the URL in the error and cloud-friendly retries.
+
+    Real-run preflight hit Azure HTTP 409 on first contact; each retry
+    re-signs (fresh SAS) with backoff. Local fixture paths pass through
+    after one attempt.
+    """
+    last: Exception | None = None
+    for attempt in range(3):
+        try:
+            return rasterio.open(_signed(href))
+        except Exception as exc:  # noqa: BLE001 - retried then re-raised loud
+            last = exc
+            if attempt < 2:
+                time.sleep(2 * (attempt + 1))
+    raise RuntimeError(f"failed to open after 3 attempts: {href}") from last
+
+
 def _median(arrays: list[np.ndarray], valid: np.ndarray) -> np.ndarray:
     stack = np.stack([np.where(valid, a, np.nan) for a in arrays])
     with warnings.catch_warnings():
@@ -98,15 +117,15 @@ def _aoi_window(src: rasterio.DatasetReader, aoi_wgs84: tuple) -> Window:
 def _read_scene(item: dict, window: Window) -> dict:
     assets = item["assets"]
     plat = item["platform"]
-    with rasterio.open(_signed(assets["qa_pixel"])) as src:
+    with _open(assets["qa_pixel"]) as src:
         qa = src.read(1, window=window)
         transform = src.window_transform(window)
         crs = src.crs
-    with rasterio.open(_signed(assets["red"])) as src:
+    with _open(assets["red"]) as src:
         red = scale_sr_dn(src.read(1, window=window))
-    with rasterio.open(_signed(assets["nir08"])) as src:
+    with _open(assets["nir08"]) as src:
         nir = scale_sr_dn(src.read(1, window=window))
-    with rasterio.open(_signed(assets[thermal_key(plat)])) as src:
+    with _open(assets[thermal_key(plat)]) as src:
         st_k = scale_st_dn(src.read(1, window=window))
     return {"qa": qa, "red": red, "nir": nir, "st_k": st_k,
             "platform": plat, "transform": transform, "crs": crs}
@@ -198,7 +217,7 @@ def compute_tile_year(cfg: PipelineConfig, scenes: list[dict],
     tile-year share one pixel grid, so the AOI window is derived from the
     first scene and reused for the rest.
     """
-    with rasterio.open(_signed(scenes[0]["assets"]["qa_pixel"])) as src:
+    with _open(scenes[0]["assets"]["qa_pixel"]) as src:
         window = _aoi_window(src, cfg.aoi_bbox)
     reads = [_read_scene(item, window) for item in scenes]
 
