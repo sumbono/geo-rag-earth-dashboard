@@ -30,14 +30,15 @@ def run_select(cfg: PipelineConfig) -> Path:
         year = int(item["datetime"][:4])
         groups.setdefault((item["tile_id"], year), []).append(item)
 
-    tiles = sorted({t for t, _ in groups})
-
-    # Every tile the manifest knows about must have scenes for every
-    # configured year — otherwise that tile-year would silently vanish.
-    for tile in tiles:
-        for year in cfg.years:
-            if not groups.get((tile, year)):
-                raise NoScenesError(year, tile)
+    # A configured year with ZERO scenes ANYWHERE is fatal. Individual
+    # tile-year gaps are legitimate data reality — edge tiles can lack
+    # usable scenes an entire year (verified live 2026-12-12: 21 KSA edge
+    # tiles have no 2002 scene at all; p158r045 exists only in 2023) — and
+    # are recorded implicitly by absence. The coverage correctness gate is
+    # zonal's region-level zero-count CheckpointError (Task 5).
+    for year in cfg.years:
+        if not any(y == year for _, y in groups):
+            raise NoScenesError(year, "*")
 
     tile_years: dict[str, dict[str, dict]] = {}
     for (tile, year), scenes in groups.items():
