@@ -75,8 +75,14 @@ def main(argv: list[str] | None = None) -> int:
         out = run_zonal(cfg)
         print(f"zonal: wrote {out}")
 
-    # Stages frames/package are wired by Tasks 6-7.
-    wired = ("discover", "select", "accumulate", "zonal")
+    if args.stage in ("frames", "all"):
+        from land_pipeline.frames import run_frames
+
+        paths = run_frames(cfg)
+        print(f"frames: wrote {len(paths)} frames")
+
+    # Stage package is wired by Task 7.
+    wired = ("discover", "select", "accumulate", "zonal", "frames")
     remaining = [s for s in STAGES if s not in (*wired, "all")]
     if args.stage not in (*wired, "all"):
         print(f"stage={args.stage} not yet wired (wired so far: "

@@ -11,6 +11,7 @@ geopandas
 shapely
 rasterstats
 matplotlib
+imageio
 imageio-ffmpeg
 Pillow
 requests

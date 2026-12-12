@@ -113,3 +113,69 @@ def golden_scene() -> SimpleNamespace:
         nir08=read("scene_l8_nir08.tif"),
         lwir11=read("scene_l8_lwir11.tif"),
     )
+
+
+# --- Task 6: frames fixtures ----------------------------------------------
+YEARS_25 = tuple(range(2002, 2027))          # full study period, 25 frames
+PLANTED_XY = (10, 12)                        # (row, col) planted 25.0 °C pixel
+TEST_DISPLAY_PX = 64                         # tiny grids keep tests fast
+
+
+def make_display_buffers(cfg: PipelineConfig) -> None:
+    """Synthetic out/display/<year>.npy for every cfg.years entry.
+
+    Deterministic gradient 10–40 °C plus one planted 25.0 °C pixel at
+    PLANTED_XY in EVERY year — the cross-frame color-identity test depends
+    on the planted value never changing.
+    """
+    import numpy as np
+    from land_pipeline.grid import display_grid
+
+    grid = display_grid(cfg)
+    display_dir = cfg.out_dir / "display"
+    display_dir.mkdir(parents=True, exist_ok=True)
+    base = np.linspace(10.0, 40.0, grid.height * grid.width,
+                       dtype=np.float32).reshape(grid.height, grid.width)
+    for year in cfg.years:
+        buf = base.copy()
+        buf[PLANTED_XY] = 25.0
+        np.save(display_dir / f"{year}.npy", buf)
+
+
+@pytest.fixture
+def frames_cfg(tmp_path: Path) -> PipelineConfig:
+    cfg = PipelineConfig(
+        aoi_bbox=(46.6, 24.6, 46.9, 24.9),
+        years=YEARS_25,
+        out_dir=tmp_path / "out",
+        fixtures_dir=tmp_path / "fx",
+        display_px=TEST_DISPLAY_PX,
+    )
+    make_display_buffers(cfg)
+    return cfg
+
+
+@pytest.fixture
+def color_scale(frames_cfg) -> dict:
+    """Independently recomputed expected pooled p2–p98 of the synthetic buffers."""
+    import numpy as np
+
+    pooled = np.concatenate([
+        np.load(frames_cfg.out_dir / "display" / f"{y}.npy").ravel()
+        for y in frames_cfg.years
+    ])
+    pooled = pooled[np.isfinite(pooled)]
+    return {
+        "unit": "°C",
+        "vmin": float(np.percentile(pooled, 2)),
+        "vmax": float(np.percentile(pooled, 98)),
+    }
+
+
+@pytest.fixture
+def frames_out(frames_cfg) -> Path:
+    """Run stage 5 and return the out/frames DIRECTORY path."""
+    from land_pipeline.frames import run_frames
+
+    run_frames(frames_cfg)
+    return frames_cfg.out_dir / "frames"
