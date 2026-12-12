@@ -29,7 +29,9 @@ import rasterio
 import rasterstats
 from rasterio.warp import Resampling, reproject, transform_bounds
 from rasterio.windows import Window
+from rasterio.windows import bounds as win_bounds
 from rasterio.windows import from_bounds as window_from_bounds
+from rasterio.windows import transform as win_transform
 
 from land_pipeline.boundaries import ensure_boundaries
 from land_pipeline.config import PipelineConfig
@@ -124,21 +126,88 @@ def _aoi_window(src: rasterio.DatasetReader, aoi_wgs84: tuple) -> Window:
     return win.intersection(full)
 
 
-def _read_scene(item: dict, window: Window) -> dict:
+def _scene_meta(cfg: PipelineConfig, item: dict) -> dict:
+    """Per-scene window/grid facts (one QA open each)."""
+    with _open(item["assets"]["qa_pixel"]) as src:
+        aoi_win = _aoi_window(src, cfg.aoi_bbox)
+        grid_t = src.transform
+        crs = src.crs
+    aoi_t = win_transform(aoi_win, grid_t)
+    b = win_bounds(aoi_win, aoi_t)
+    return {
+        "item": item,
+        "aoi_win": aoi_win,
+        "aoi_t": aoi_t,
+        "grid_t": grid_t,
+        "crs": crs,
+        "bounds4326": transform_bounds(crs, "EPSG:4326", *b, densify_pts=21),
+    }
+
+
+def _reproject(arr: np.ndarray, *, src_t, src_crs, dst_t, dst_crs,
+               shape: tuple[int, int], resampling, dst_fill,
+               src_nodata=None) -> np.ndarray:
+    dst = np.full(shape, dst_fill, dtype=arr.dtype)
+    kwargs: dict = {"src_transform": src_t, "src_crs": src_crs,
+                        "dst_transform": dst_t, "dst_crs": dst_crs,
+                        "resampling": resampling, "dst_nodata": dst_fill}
+    if src_nodata is not None:
+        kwargs["src_nodata"] = src_nodata
+    reproject(arr, dst, **kwargs)
+    return dst
+
+
+def _read_scene_aligned(meta: dict, ref: dict) -> dict:
+    """Read one scene and put it on ref's grid.
+
+    Same-grid scenes (the common case) read the ref window natively;
+    mis-gridded scenes (real: a 2002 tile-year mixed transforms) are
+    resampled — QA with nearest (bit flags must not interpolate), SR/ST
+    with bilinear after DN0→nan so fill never smears.
+    """
+    item = meta["item"]
     assets = item["assets"]
     plat = item["platform"]
+    native = (meta["crs"] == ref["crs"]
+              and meta["grid_t"] == ref["grid_t"])
+    win = ref["aoi_win"] if native else meta["aoi_win"]
+
     with _open(assets["qa_pixel"]) as src:
-        qa = src.read(1, window=window)
-        transform = src.window_transform(window)
-        crs = src.crs
+        qa = src.read(1, window=win)
     with _open(assets["red"]) as src:
-        red = scale_sr_dn(src.read(1, window=window))
+        red = src.read(1, window=win)
     with _open(assets["nir08"]) as src:
-        nir = scale_sr_dn(src.read(1, window=window))
+        nir = src.read(1, window=win)
     with _open(assets[thermal_key(plat)]) as src:
-        st_k = scale_st_dn(src.read(1, window=window))
-    return {"qa": qa, "red": red, "nir": nir, "st_k": st_k,
-            "platform": plat, "transform": transform, "crs": crs}
+        st = src.read(1, window=win)
+
+    if not native:
+        shape = (ref["aoi_win"].height, ref["aoi_win"].width)
+        common = {"src_t": meta["aoi_t"], "src_crs": meta["crs"],
+                      "dst_t": ref["out_t"], "dst_crs": ref["crs"], "shape": shape}
+        qa = _reproject(qa.astype("uint16"), resampling=Resampling.nearest,
+                        dst_fill=np.uint16(0xFFFF), **common)
+        red = _reproject(np.where(red == 0, np.nan, red.astype("float32")),
+                         resampling=Resampling.bilinear, dst_fill=np.nan,
+                         src_nodata=np.nan, **common)
+        nir = _reproject(np.where(nir == 0, np.nan, nir.astype("float32")),
+                         resampling=Resampling.bilinear, dst_fill=np.nan,
+                         src_nodata=np.nan, **common)
+        st = _reproject(np.where(st == 0, np.nan, st.astype("float32")),
+                        resampling=Resampling.bilinear, dst_fill=np.nan,
+                        src_nodata=np.nan, **common)
+    else:
+        red = red.astype("float32")
+        nir = nir.astype("float32")
+        st = st.astype("float32")
+
+    return {"qa": qa,
+            "red": scale_sr_dn(red),
+            "nir": scale_sr_dn(nir),
+            "st_k": scale_st_dn(st),
+            "platform": plat,
+            "transform": ref["out_t"],
+            "crs": ref["crs"]}
 
 
 def _built_on_grid(cfg: PipelineConfig, shape: tuple[int, int], transform,
@@ -219,43 +288,48 @@ def _save_state(cfg: PipelineConfig, year: int, region_ids: list[str],
              done=np.array(sorted(done)))
 
 
-def _common_window(cfg: PipelineConfig, scenes: list[dict]) -> Window:
-    """AOI∩scene window INTERSECTED across every scene of the tile-year.
-
-    Scenes can have different raster extents (verified: a tile-year mixed
-    sizes → naive scenes[0]-window reads returned clipped, unequal arrays
-    and np.logical_and.reduce died). The union mask keeps only pixels valid
-    in ALL scenes, so the intersection is exactly the usable footprint.
-    """
-    common: Window | None = None
-    for item in scenes:
-        with _open(item["assets"]["qa_pixel"]) as src:
-            win = _aoi_window(src, cfg.aoi_bbox)
-        common = win if common is None else common.intersection(win)
-    if common is None or common.width <= 0 or common.height <= 0:
-        raise RuntimeError(
-            f"no common window across {len(scenes)} scenes "
-            f"(first: {scenes[0]['id']})")
-    return common
-
-
 def compute_tile_year(cfg: PipelineConfig, scenes: list[dict],
                       offsets: dict[str, float]) -> dict:
     """Composite one (tile, year)'s scenes → arrays + per-platform means.
 
-    Shared by run_accumulate and calibrate_offsets.
+    Shared by run_accumulate and calibrate_offsets. Every scene is placed
+    on ONE reference grid: the common AOI∩footprint region (WGS84
+    intersection) rendered on the first scene's grid, further clipped to
+    every same-grid scene's window. Same-grid scenes read natively;
+    mis-gridded scenes are resampled onto it (see _read_scene_aligned).
     """
-    window = _common_window(cfg, scenes)
-    reads = [_read_scene(item, window) for item in scenes]
+    metas = [_scene_meta(cfg, item) for item in scenes]
+    ref_meta = metas[0]
 
-    # Same window object must land on the same ground in every scene —
-    # C2 renders onto a common per-zone grid, but assert rather than assume.
-    ref = reads[0]["transform"]
-    for r in reads[1:]:
-        if r["transform"] != ref or r["crs"] != reads[0]["crs"]:
-            raise RuntimeError(
-                f"scene grid mismatch in tile-year: {scenes[0]['id']} vs "
-                f"another scene (transform/crs differ) — needs resampling")
+    # common ground footprint across all scenes
+    w, s, e, n = metas[0]["bounds4326"]
+    for m in metas[1:]:
+        w2, s2, e2, n2 = m["bounds4326"]
+        w, s, e, n = max(w, w2), max(s, s2), min(e, e2), min(n, n2)
+    if not (w < e and s < n):
+        raise RuntimeError(
+            f"scene footprints do not overlap inside the AOI "
+            f"(first: {scenes[0]['id']})")
+    common_ref = transform_bounds("EPSG:4326", ref_meta["crs"],
+                                  w, s, e, n, densify_pts=21)
+    ref_win = window_from_bounds(*common_ref, transform=ref_meta["grid_t"])
+    ref_win = ref_win.round_offsets(op="floor").round_lengths(op="ceil")
+    # same-grid scenes must all be able to read this window natively
+    for m in metas:
+        if m["crs"] == ref_meta["crs"] and m["grid_t"] == ref_meta["grid_t"]:
+            ref_win = ref_win.intersection(m["aoi_win"])
+    if ref_win.width <= 0 or ref_win.height <= 0:
+        raise RuntimeError(
+            f"empty reference window for tile-year {scenes[0]['id']}")
+
+    ref = {
+        "aoi_win": ref_win,
+        "aoi_t": win_transform(ref_win, ref_meta["grid_t"]),
+        "out_t": win_transform(ref_win, ref_meta["grid_t"]),
+        "grid_t": ref_meta["grid_t"],
+        "crs": ref_meta["crs"],
+    }
+    reads = [_read_scene_aligned(m, ref) for m in metas]
 
     valid = np.logical_and.reduce([qa_mask(r["qa"]) for r in reads])
     red_c = _median([r["red"] for r in reads], valid)
