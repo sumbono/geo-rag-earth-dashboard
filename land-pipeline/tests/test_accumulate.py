@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 import pytest
-from land_pipeline.accumulate import qa_mask, run_accumulate, scale_st_dn
+from land_pipeline.accumulate import _signed, qa_mask, run_accumulate, scale_st_dn
 
 
 def test_st_dn_scales_to_kelvin():
@@ -33,3 +33,19 @@ def test_lst_desert_range_is_plausible(golden_scene, ksa_cfg_tiny):
     # desert data: Arabian midday surface temps can exceed 70 °C, and the
     # fixture may be summer-biased — a tight bound fails on TRUE data
     assert table.count_c.gt(0).all()         # never NaN/zero-count rows
+
+
+def test_signed_delegates_all_http_urls(monkeypatch):
+    # Regression: the old condition required "planetarycomputer" in the URL,
+    # but PC assets live on *.blob.core.windows.net — real runs opened
+    # UNSIGNED private blobs and died with Azure 409 (Task 9 preflight).
+    calls = []
+    fake_sign = lambda u: (calls.append(u), u + "?sig=fake")[1]
+    monkeypatch.setattr("land_pipeline.accumulate.planetary_computer.sign",
+                        fake_sign)
+    azure = ("https://landsateuwest.blob.core.windows.net/landsat-c2/"
+             "x_QA_PIXEL.TIF")
+    out = _signed(azure)
+    assert calls == [azure]                     # sign() WAS invoked
+    assert out == azure + "?sig=fake"           # signed result used
+    assert _signed("tests/fixtures/x.tif") == "tests/fixtures/x.tif"  # local

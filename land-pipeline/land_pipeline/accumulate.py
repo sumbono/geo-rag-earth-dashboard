@@ -74,7 +74,15 @@ def thermal_key(platform: str) -> str:
 
 
 def _signed(href: str) -> str:
-    if href.startswith("http") and "planetarycomputer" in href:
+    """Sign PC/Azure asset URLs before opening.
+
+    `planetary_computer.sign` passes foreign URLs (S3, etc.) through
+    unchanged, so every http(s) href can be offered to it. The previous
+    condition required "planetarycomputer" IN the URL — but PC assets live
+    on *.blob.core.windows.net, so real runs opened unsigned private blobs
+    and died with Azure 409 (Task 9 preflight; regression test pins this).
+    """
+    if href.startswith(("http://", "https://")):
         return planetary_computer.sign(href)
     return href
 
@@ -94,7 +102,9 @@ def _open(href: str):
             last = exc
             if attempt < 2:
                 time.sleep(2 * (attempt + 1))
-    raise RuntimeError(f"failed to open after 3 attempts: {href}") from last
+    raise RuntimeError(
+        f"failed to open after 3 attempts: {href} | last error: {last!r}"
+    ) from last
 
 
 def _median(arrays: list[np.ndarray], valid: np.ndarray) -> np.ndarray:
