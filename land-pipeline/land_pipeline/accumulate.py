@@ -219,17 +219,43 @@ def _save_state(cfg: PipelineConfig, year: int, region_ids: list[str],
              done=np.array(sorted(done)))
 
 
+def _common_window(cfg: PipelineConfig, scenes: list[dict]) -> Window:
+    """AOI∩scene window INTERSECTED across every scene of the tile-year.
+
+    Scenes can have different raster extents (verified: a tile-year mixed
+    sizes → naive scenes[0]-window reads returned clipped, unequal arrays
+    and np.logical_and.reduce died). The union mask keeps only pixels valid
+    in ALL scenes, so the intersection is exactly the usable footprint.
+    """
+    common: Window | None = None
+    for item in scenes:
+        with _open(item["assets"]["qa_pixel"]) as src:
+            win = _aoi_window(src, cfg.aoi_bbox)
+        common = win if common is None else common.intersection(win)
+    if common is None or common.width <= 0 or common.height <= 0:
+        raise RuntimeError(
+            f"no common window across {len(scenes)} scenes "
+            f"(first: {scenes[0]['id']})")
+    return common
+
+
 def compute_tile_year(cfg: PipelineConfig, scenes: list[dict],
                       offsets: dict[str, float]) -> dict:
     """Composite one (tile, year)'s scenes → arrays + per-platform means.
 
-    Shared by run_accumulate and calibrate_offsets. All C2 L2 scenes of a
-    tile-year share one pixel grid, so the AOI window is derived from the
-    first scene and reused for the rest.
+    Shared by run_accumulate and calibrate_offsets.
     """
-    with _open(scenes[0]["assets"]["qa_pixel"]) as src:
-        window = _aoi_window(src, cfg.aoi_bbox)
+    window = _common_window(cfg, scenes)
     reads = [_read_scene(item, window) for item in scenes]
+
+    # Same window object must land on the same ground in every scene —
+    # C2 renders onto a common per-zone grid, but assert rather than assume.
+    ref = reads[0]["transform"]
+    for r in reads[1:]:
+        if r["transform"] != ref or r["crs"] != reads[0]["crs"]:
+            raise RuntimeError(
+                f"scene grid mismatch in tile-year: {scenes[0]['id']} vs "
+                f"another scene (transform/crs differ) — needs resampling")
 
     valid = np.logical_and.reduce([qa_mask(r["qa"]) for r in reads])
     red_c = _median([r["red"] for r in reads], valid)
