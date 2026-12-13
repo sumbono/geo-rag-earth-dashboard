@@ -18,6 +18,8 @@ from pystac_client import Client
 from land_pipeline.config import PipelineConfig
 
 COLLECTION = "landsat-c2-l2"
+# bands the pipeline actually reads (accumulate); keeps the manifest slim
+READ_BANDS = frozenset({"red", "nir08", "lwir", "lwir11", "qa_pixel"})
 
 
 def run_discover(cfg: PipelineConfig) -> Path:
@@ -43,7 +45,11 @@ def run_discover(cfg: PipelineConfig) -> Path:
                 "path": path,
                 "row": row,
                 "cloud_cover": props.get("eo:cloud_cover"),
-                "assets": {k: a.href for k, a in item.assets.items()},
+                # only the bands the pipeline reads — the full asset dict
+                # ballooned the KSA manifest to 743 MB (Tier-1 slimming:
+                # ~100 MB, much lower parse RSS)
+                "assets": {k: a.href for k, a in item.assets.items()
+                           if k in READ_BANDS},
             }
 
     catalog = (

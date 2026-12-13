@@ -33,7 +33,8 @@ def estimate_offsets(cfg: PipelineConfig) -> dict[str, float]:
             if int(year) not in cfg.years:
                 continue
             scenes = [items[sid] for sid in years[year]["scenes"]]
-            comp = compute_tile_year(cfg, scenes, {})
+            comp = compute_tile_year(cfg, scenes, {},
+                                     with_platform_means=True)
             means = comp["per_platform_means"]
             if len(means) < 2:
                 continue

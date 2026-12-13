@@ -26,6 +26,7 @@ class PipelineConfig:
     sensor_offsets_k: dict[str, float] | None = None  # {"landsat-5": 0.0, ...}
     keep_full_res: bool = False
     display_px: int = 2048                        # long side, EPSG:3857
+    workers: int = 6                              # parallel tile-year processes
     green_ndvi_min: float = 0.2
     built_threshold: float = 0.5                  # GHSL built-surface fraction
     baseline_years: tuple[int, int] = (2002, 2010)

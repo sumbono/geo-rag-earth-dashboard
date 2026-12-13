@@ -44,6 +44,7 @@ def e2e_cfg(tmp_path, mock_local_stac) -> PipelineConfig:
         catalog_url="https://fixture.local/stac/v1",
         boundaries_path=TESTS_FIXTURES / "governorates_tiny.geojson",
         built_mask_path=TESTS_FIXTURES / "built_mask_tiny.tif",
+        workers=1,  # deterministic single-process in tests
     )
     _register_local(mock_local_stac, cfg.catalog_url)
     run_discover(cfg)
@@ -65,14 +66,46 @@ def test_resume_is_idempotent(e2e_cfg):
     run_stage("accumulate", e2e_cfg)
     first = (e2e_cfg.out_dir / "analysis_table.csv").read_text()
     first_buffer = np.load(e2e_cfg.out_dir / "display" / "2020.npy")
-    # delete one checkpoint marker to exercise the resume path (state npz
-    # is kept — it is the authoritative skip record):
-    some_done = (e2e_cfg.out_dir / "checkpoints" / "accumulate"
-                 / "2020_p165r043.done")
-    assert some_done.exists()
-    some_done.unlink()
+    # delete one tile's PARTIAL — the skip key under the parallel design —
+    # forcing a true reprocess of that tile while other partials are kept:
+    some_partial = (e2e_cfg.out_dir / "checkpoints" / "partials"
+                    / "2020_p165r043.npz")
+    assert some_partial.exists()
+    some_partial.unlink()
     run_stage("accumulate", e2e_cfg)
     assert (e2e_cfg.out_dir / "analysis_table.csv").read_text() == first
     np.testing.assert_array_equal(
         np.load(e2e_cfg.out_dir / "display" / "2020.npy"), first_buffer)
-    assert some_done.exists()  # skip path self-heals the marker
+    assert some_partial.exists()  # reprocessed and rewritten
+
+
+def test_parallel_workers_match_sequential(tmp_path, mock_local_stac):
+    """workers=2 must produce byte-identical output to workers=1.
+
+    Merge reads partials in sorted order, so float sums land in the same
+    sequence regardless of which worker finished first.
+    """
+    def run(tag: str, workers: int):
+        cfg = PipelineConfig(
+            aoi_bbox=(46.673148, 24.679924, 46.826928, 24.820354),
+            years=(2020, 2021),
+            out_dir=tmp_path / tag / "out",
+            fixtures_dir=tmp_path / tag / "fx",
+            catalog_url="https://fixture.local/stac/v1",
+            boundaries_path=TESTS_FIXTURES / "governorates_tiny.geojson",
+            built_mask_path=TESTS_FIXTURES / "built_mask_tiny.tif",
+            workers=workers,
+        )
+        run_discover(cfg)
+        run_select(cfg)
+        run_accumulate(cfg)
+        return cfg
+
+    _register_local(mock_local_stac, "https://fixture.local/stac/v1")
+    seq = run("seq", 1)
+    par = run("par", 2)
+    assert ((seq.out_dir / "analysis_table.csv").read_text()
+            == (par.out_dir / "analysis_table.csv").read_text())
+    np.testing.assert_array_equal(
+        np.load(seq.out_dir / "display" / "2020.npy"),
+        np.load(par.out_dir / "display" / "2020.npy"))

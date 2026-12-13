@@ -4,5 +4,6 @@
             2011, 2012, 2013, 2014, 2015, 2016, 2017, 2018, 2019,
             2020, 2021, 2022, 2023, 2024, 2025, 2026],
   "out_dir": "out",
-  "fixtures_dir": "../fixtures/land-analysis"
+  "fixtures_dir": "../fixtures/land-analysis",
+  "max_scenes_per_tile_year": 4
 }

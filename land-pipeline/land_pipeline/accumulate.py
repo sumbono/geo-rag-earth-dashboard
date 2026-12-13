@@ -19,6 +19,8 @@ from __future__ import annotations
 import json
 import time
 import warnings
+from concurrent.futures import ProcessPoolExecutor
+from multiprocessing import get_context
 from pathlib import Path
 
 import geopandas as gpd
@@ -44,19 +46,35 @@ GHSL_URL = (
     "54009/100m/2025/GHS_BUILT_S_E2025_GLOBE_R2023A_54009_100_V1_0.tif"
 )
 GHSL_NODATA = 65535
+_GHSL_HANDLE: dict[str, rasterio.DatasetReader] = {}
+
+
+def _ghsl_src() -> rasterio.DatasetReader:
+    """Process-local cached GHSL handle (one open per worker process,
+    not one per tile — VSICurl header refetches were a hot-path cost)."""
+    src = _GHSL_HANDLE.get("src")
+    if src is None:
+        src = rasterio.open(GHSL_URL)
+        _GHSL_HANDLE["src"] = src
+    return src
 NODATA = -9999.0
 COLUMNS = ["sum_c", "count_c", "sum_built_c", "count_built_c",
            "sum_green_c", "count_green_c", "sum_ndvi", "count_ndvi"]
 
 
 def scale_st_dn(dn: np.ndarray) -> np.ndarray:
-    """Raw thermal DN → Kelvin (C2 L2 ST scale constants)."""
-    return dn.astype("float64") * ST_SCALE + ST_OFFSET
+    """Raw thermal DN → Kelvin (C2 L2 ST scale constants).
+
+    Math in float64 (exact enough at these magnitudes), stored as
+    float32: six scenes × three bands in f64 was ~7 GB of reads —
+    the memory the background-reaper killed us for (Tier-1).
+    """
+    return (dn.astype("float64") * ST_SCALE + ST_OFFSET).astype("float32")
 
 
 def scale_sr_dn(dn: np.ndarray) -> np.ndarray:
-    """Raw SR DN → surface reflectance."""
-    return dn.astype("float64") * SR_SCALE + SR_OFFSET
+    """Raw SR DN → surface reflectance (float32 storage, f64 math)."""
+    return (dn.astype("float64") * SR_SCALE + SR_OFFSET).astype("float32")
 
 
 def qa_mask(qa: np.ndarray) -> np.ndarray:
@@ -110,7 +128,9 @@ def _open(href: str):
 
 
 def _median(arrays: list[np.ndarray], valid: np.ndarray) -> np.ndarray:
-    stack = np.stack([np.where(valid, a, np.nan) for a in arrays])
+    stack = np.stack([np.where(valid, a, np.nan).astype("float32",
+                                                       copy=False)
+                      for a in arrays])
     with warnings.catch_warnings():
         # all-invalid columns legitimately yield "Mean of empty slice"
         warnings.simplefilter("ignore", RuntimeWarning)
@@ -229,19 +249,19 @@ def _built_on_grid(cfg: PipelineConfig, shape: tuple[int, int], transform,
                       src_nodata=np.nan, dst_nodata=np.nan,
                       resampling=Resampling.nearest)
             return dst
-    with rasterio.open(GHSL_URL) as src:
-        tw = transform_bounds("EPSG:4326", src.crs, *aoi_wgs84, densify_pts=21)
-        win = window_from_bounds(*tw, transform=src.transform)
-        win = win.round_offsets(op="floor").round_lengths(op="ceil")
-        win = win.intersection(Window(0, 0, src.width, src.height))
-        raw = src.read(1, window=win).astype("float32")
-        frac = np.where(raw == GHSL_NODATA, np.nan, raw / 10000.0)
-        dst = np.full((height, width), np.nan, dtype="float32")
-        reproject(frac, dst, src_transform=src.window_transform(win),
-                  src_crs=src.crs, dst_transform=transform, dst_crs=crs,
-                  src_nodata=np.nan, dst_nodata=np.nan,
-                  resampling=Resampling.bilinear)
-        return dst
+    src = _ghsl_src()  # cached handle — reopening per tile refetched headers
+    tw = transform_bounds("EPSG:4326", src.crs, *aoi_wgs84, densify_pts=21)
+    win = window_from_bounds(*tw, transform=src.transform)
+    win = win.round_offsets(op="floor").round_lengths(op="ceil")
+    win = win.intersection(Window(0, 0, src.width, src.height))
+    raw = src.read(1, window=win).astype("float32")
+    frac = np.where(raw == GHSL_NODATA, np.nan, raw / 10000.0)
+    dst = np.full((height, width), np.nan, dtype="float32")
+    reproject(frac, dst, src_transform=src.window_transform(win),
+              src_crs=src.crs, dst_transform=transform, dst_crs=crs,
+              src_nodata=np.nan, dst_nodata=np.nan,
+              resampling=Resampling.bilinear)
+    return dst
 
 
 def _zonal_pass(regions: gpd.GeoDataFrame, values: np.ndarray,
@@ -253,50 +273,125 @@ def _zonal_pass(regions: gpd.GeoDataFrame, values: np.ndarray,
     return [(float(s.get("sum") or 0.0), int(s.get("count") or 0)) for s in stats]
 
 
-def _state_path(cfg: PipelineConfig, year: int) -> Path:
-    return cfg.out_dir / "checkpoints" / "accumulate" / f"{year}_state.npz"
+def _partial_path(cfg: PipelineConfig, year: int, tile: str) -> Path:
+    return cfg.out_dir / "checkpoints" / "partials" / f"{year}_{tile}.npz"
 
 
-def _done_path(cfg: PipelineConfig, year: int, tile: str) -> Path:
-    return cfg.out_dir / "checkpoints" / "accumulate" / f"{year}_{tile}.done"
+# per-worker boundary cache (spawn workers re-import this module)
+_REGION_CACHE: dict[str, gpd.GeoDataFrame] = {}
 
 
-def _load_or_init_state(cfg: PipelineConfig, year: int, region_ids: list[str],
-                        grid) -> tuple[np.ndarray, np.ndarray, set[str]]:
-    path = _state_path(cfg, year)
-    if path.exists():
-        state = np.load(path, allow_pickle=False)
-        saved_ids = [str(x) for x in state["region_ids"]]
-        if saved_ids != region_ids:
-            raise RuntimeError(
-                f"region list changed for {year}: {saved_ids} != {region_ids}")
-        done = {str(x) for x in state["done"]}
-        return state["accum"], state["buffer"], done
+def _load_regions(path_str: str) -> gpd.GeoDataFrame:
+    gdf = _REGION_CACHE.get(path_str)
+    if gdf is None:
+        gdf = gpd.read_file(path_str)
+        _REGION_CACHE[path_str] = gdf
+    return gdf
+
+
+def _process_tile_task(cfg: PipelineConfig, year: int, tile: str,
+                       scenes: list[dict], region_ids: list[str],
+                       boundaries_path: str) -> str:
+    """Worker: compute ONE tile-year and atomically write its partial npz.
+
+    The partial file is the skip key (resume = skip existing partials) and
+    the unit of merge — one file per tile means parallel workers never
+    share mutable state. Merging sums/patches in sorted-partial order
+    reproduces the old sequential semantics exactly.
+    """
+    partial = _partial_path(cfg, year, tile)
+    if partial.exists():
+        return str(partial)
+    comp = compute_tile_year(cfg, scenes, cfg.sensor_offsets_k or {})
+    regions = _load_regions(boundaries_path)
+    worker_ids = [str(r) for r in regions["region_id"]]
+    if worker_ids != region_ids:
+        raise RuntimeError(
+            f"region order mismatch in worker ({tile}): file changed mid-run")
+    regions_crs = (regions.to_crs(comp["crs"])
+                   if regions.crs != comp["crs"] else regions)
+    valid, lst = comp["valid"], comp["lst_c"]
+    passes = [
+        _zonal_pass(regions_crs, lst, valid, comp["transform"]),
+        _zonal_pass(regions_crs, lst,
+                    valid & comp["built"], comp["transform"]),
+        _zonal_pass(regions_crs, lst,
+                    valid & comp["green"], comp["transform"]),
+        _zonal_pass(regions_crs, comp["ndvi"], valid, comp["transform"]),
+    ]
+    sums = np.zeros((len(region_ids), len(COLUMNS)), dtype="float64")
+    for i in range(len(region_ids)):
+        for p in range(len(passes)):
+            s, c = passes[p][i]
+            sums[i, 2 * p] += s
+            sums[i, 2 * p + 1] += c
+
+    grid = display_grid(cfg)
+    warped = np.full((grid.height, grid.width), np.nan, dtype="float32")
+    reproject(lst.astype("float32"), warped,
+              src_transform=comp["transform"], src_crs=comp["crs"],
+              dst_transform=grid.transform, dst_crs="EPSG:3857",
+              src_nodata=np.nan, dst_nodata=np.nan,
+              resampling=Resampling.average)
+    flat = warped.reshape(-1)
+    patch_idx = np.flatnonzero(np.isfinite(flat)).astype("uint32")
+    patch_val = flat[patch_idx].astype("float32")
+
+    partial.parent.mkdir(parents=True, exist_ok=True)
+    # name must END in .npz: np.savez appends the suffix otherwise and the
+    # atomic replace would look for a file that was never written
+    tmp = partial.with_name(partial.stem + ".tmp.npz")
+    np.savez(tmp, sums=sums, patch_idx=patch_idx, patch_val=patch_val,
+             region_ids=np.array(region_ids))
+    tmp.replace(partial)  # atomic: readers never see a half-written partial
+    return str(partial)
+
+
+def _task(args: tuple) -> str:
+    """Picklable trampoline for ProcessPoolExecutor.map/starmap-free use."""
+    return _process_tile_task(*args)
+
+
+def _merge_year(cfg: PipelineConfig, year: int, region_ids: list[str],
+                grid, expected_tiles: list[str]
+                ) -> tuple[np.ndarray, np.ndarray]:
+    """Sum partials in sorted order — identical to the old sequential
+    accumulate (same order → same float bits → byte-identical CSV)."""
+    partials = sorted(_partial_dir(cfg).glob(f"{year}_*.npz"))
+    if len(partials) != len(expected_tiles):
+        raise RuntimeError(
+            f"year {year}: {len(partials)} partials for "
+            f"{len(expected_tiles)} expected tiles")
     accum = np.zeros((len(region_ids), len(COLUMNS)), dtype="float64")
     buffer = np.full((grid.height, grid.width), np.nan, dtype="float32")
-    return accum, buffer, set()
+    flat = buffer.reshape(-1)
+    for path in partials:
+        data = np.load(path, allow_pickle=False)
+        saved = [str(x) for x in data["region_ids"]]
+        if saved != region_ids:
+            raise RuntimeError(f"region list changed: {path}")
+        accum += data["sums"]
+        flat[data["patch_idx"]] = data["patch_val"]
+    return accum, buffer
 
 
-def _save_state(cfg: PipelineConfig, year: int, region_ids: list[str],
-                accum: np.ndarray, buffer: np.ndarray, done: set[str]) -> None:
-    path = _state_path(cfg, year)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    np.savez(path,
-             region_ids=np.array(region_ids),
-             accum=accum,
-             buffer=buffer,
-             done=np.array(sorted(done)))
+def _partial_dir(cfg: PipelineConfig) -> Path:
+    return cfg.out_dir / "checkpoints" / "partials"
 
 
 def compute_tile_year(cfg: PipelineConfig, scenes: list[dict],
-                      offsets: dict[str, float]) -> dict:
-    """Composite one (tile, year)'s scenes → arrays + per-platform means.
+                      offsets: dict[str, float], *,
+                      with_platform_means: bool = False) -> dict:
+    """Composite one (tile, year)'s scenes → arrays (+ optional platform means).
 
     Shared by run_accumulate and calibrate_offsets. Every scene is placed
     on ONE reference grid: the common AOI∩footprint region (WGS84
     intersection) rendered on the first scene's grid, further clipped to
     every same-grid scene's window. Same-grid scenes read natively;
     mis-gridded scenes are resampled onto it (see _read_scene_aligned).
+
+    `with_platform_means` costs two extra full-tile median passes — only
+    calibrate_offsets (a one-off helper) needs it, never the hot path.
     """
     metas = [_scene_meta(cfg, item) for item in scenes]
     ref_meta = metas[0]
@@ -341,17 +436,19 @@ def compute_tile_year(cfg: PipelineConfig, scenes: list[dict],
     ndvi = np.where(np.abs(denom) > 1e-6, (nir_c - red_c) / denom, np.nan)
     lst_c = st_c - 273.15
 
-    # per-platform composite means (for calibrate_offsets)
+    # per-platform composite means (calibrate_offsets only)
     per_platform: dict[str, float] = {}
-    for plat in sorted({r["platform"] for r in reads}):
-        subset = [r for r in reads if r["platform"] == plat]
-        plat_valid = np.logical_and.reduce([qa_mask(r["qa"]) for r in subset])
-        st_plat = _median(
-            [r["st_k"] + offsets.get(r["platform"], 0.0) for r in subset],
-            plat_valid,
-        ) - 273.15
-        if np.isfinite(st_plat).any():
-            per_platform[plat] = float(np.nanmean(st_plat))
+    if with_platform_means:
+        for plat in sorted({r["platform"] for r in reads}):
+            subset = [r for r in reads if r["platform"] == plat]
+            plat_valid = np.logical_and.reduce(
+                [qa_mask(r["qa"]) for r in subset])
+            st_plat = _median(
+                [r["st_k"] + offsets.get(r["platform"], 0.0) for r in subset],
+                plat_valid,
+            ) - 273.15
+            if np.isfinite(st_plat).any():
+                per_platform[plat] = float(np.nanmean(st_plat))
 
     transform = reads[0]["transform"]
     crs = reads[0]["crs"]
@@ -377,70 +474,49 @@ def run_accumulate(cfg: PipelineConfig) -> Path:
     items = {i["id"]: i for i in manifest["items"]}
     selected = json.loads((cfg.out_dir / "selected_scenes.json").read_text())
     grid = display_grid(cfg)
-    offsets = cfg.sensor_offsets_k or {}
 
-    ckpt = cfg.out_dir / "checkpoints" / "accumulate"
-    ckpt.mkdir(parents=True, exist_ok=True)
-    display_dir = cfg.out_dir / "display"
-    display_dir.mkdir(parents=True, exist_ok=True)
+    _partial_dir(cfg).mkdir(parents=True, exist_ok=True)
+    (cfg.out_dir / "display").mkdir(parents=True, exist_ok=True)
 
+    # build the (year, tile) task list, skipping tiles whose partial exists
+    tasks: list[tuple] = []
+    expected: dict[int, list[str]] = {}
     for year in cfg.years:
-        accum, buffer, done = _load_or_init_state(cfg, year, region_ids, grid)
-        year_tiles = {
-            tile: years[str(year)]
-            for tile, years in selected["tile_years"].items()
-            if str(year) in years
-        }
-        for tile in sorted(year_tiles):
-            if tile in done:
-                # state npz is the authoritative skip record; rewrite a
-                # missing marker so ops can trust the .done files
-                _done_path(cfg, year, tile).write_text("done")
+        year_tiles = sorted(
+            tile for tile, years in selected["tile_years"].items()
+            if str(year) in years)
+        expected[year] = year_tiles
+        for tile in year_tiles:
+            if _partial_path(cfg, year, tile).exists():
                 continue
-            entry = year_tiles[tile]
+            entry = selected["tile_years"][tile][str(year)]
             scenes = [items[sid] for sid in entry["scenes"]]
-            comp = compute_tile_year(cfg, scenes, offsets)
-            valid, lst = comp["valid"], comp["lst_c"]
+            tasks.append((cfg, year, tile, scenes, region_ids, boundaries))
 
-            regions_crs = (regions.to_crs(comp["crs"])
-                           if regions.crs != comp["crs"] else regions)
-            passes = [
-                _zonal_pass(regions_crs, lst, valid, comp["transform"]),
-                _zonal_pass(regions_crs, lst,
-                            valid & comp["built"], comp["transform"]),
-                _zonal_pass(regions_crs, lst,
-                            valid & comp["green"], comp["transform"]),
-                _zonal_pass(regions_crs, comp["ndvi"], valid,
-                            comp["transform"]),
-            ]
-            for i in range(len(region_ids)):
-                for p in range(len(passes)):
-                    s, c = passes[p][i]
-                    accum[i, 2 * p] += s
-                    accum[i, 2 * p + 1] += c
+    if tasks:
+        if cfg.workers > 1 and len(tasks) > 1:
+            # spawn (not fork): workers import GDAL-backed libs fresh, no
+            # inherited handles; each worker opens GHSL/boundaries lazily
+            with ProcessPoolExecutor(
+                    max_workers=min(cfg.workers, len(tasks)),
+                    mp_context=get_context("spawn")) as pool:
+                for _ in pool.map(_task, tasks):
+                    pass
+        else:
+            for args in tasks:
+                _task(args)
 
-            warped = np.full((grid.height, grid.width), np.nan, dtype="float32")
-            reproject(lst.astype("float32"), warped,
-                      src_transform=comp["transform"], src_crs=comp["crs"],
-                      dst_transform=grid.transform, dst_crs="EPSG:3857",
-                      src_nodata=np.nan, dst_nodata=np.nan,
-                      resampling=Resampling.average)
-            buffer = np.where(np.isfinite(warped), warped, buffer)
-
-            done.add(tile)
-            _save_state(cfg, year, region_ids, accum, buffer, done)
-            _done_path(cfg, year, tile).write_text("done")
-
-        np.save(display_dir / f"{year}.npy", buffer)
-
-    # Assemble the long table from final states (re-load: cheap, authoritative)
+    # merge partials per year (sorted order == old sequential order)
     rows = []
     for year in cfg.years:
-        accum, _, _ = _load_or_init_state(cfg, year, region_ids, grid)
+        accum, buffer = _merge_year(cfg, year, region_ids, grid,
+                                    expected[year])
+        np.save(cfg.out_dir / "display" / f"{year}.npy", buffer)
         for i, rid in enumerate(region_ids):
             row = {"region_id": rid, "year": year}
             row.update({c: accum[i, j] for j, c in enumerate(COLUMNS)})
             rows.append(row)
+
     out = cfg.out_dir / "analysis_table.csv"
     pd.DataFrame(rows, columns=["region_id", "year", *COLUMNS]).to_csv(
         out, index=False)

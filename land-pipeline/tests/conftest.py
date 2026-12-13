@@ -34,6 +34,7 @@ def ksa_cfg(tmp_path: Path) -> PipelineConfig:
         years=(2010,),
         out_dir=tmp_path / "out",
         fixtures_dir=tmp_path / "fx",
+        workers=1,  # deterministic single-process in tests
     )
 
 
@@ -91,6 +92,7 @@ def ksa_cfg_tiny(tmp_path: Path, mock_local_stac) -> PipelineConfig:
         catalog_url="https://fixture.local/stac/v1",
         boundaries_path=TESTS_FIXTURES / "governorates_tiny.geojson",
         built_mask_path=TESTS_FIXTURES / "built_mask_tiny.tif",
+        workers=1,  # deterministic single-process in tests
     )
     _register_local(mock_local_stac, cfg.catalog_url)
     run_discover(cfg)
