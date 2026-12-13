@@ -30,6 +30,7 @@ import pandas as pd
 import planetary_computer
 import rasterio
 import rasterstats
+from affine import Affine
 from rasterio.warp import Resampling, reproject, transform_bounds
 from rasterio.windows import Window
 from rasterio.windows import bounds as win_bounds
@@ -59,23 +60,28 @@ def _ghsl_src() -> rasterio.DatasetReader:
         _GHSL_HANDLE["src"] = src
     return src
 NODATA = -9999.0
+# SR/NDVI read decimation for the green mask (~90 m) — LST stays full
+# resolution; matches the GHSL built mask's scale (memory-wave ruling)
+SR_DECIM = 3
 COLUMNS = ["sum_c", "count_c", "sum_built_c", "count_built_c",
            "sum_green_c", "count_green_c", "sum_ndvi", "count_ndvi"]
 
 
 def scale_st_dn(dn: np.ndarray) -> np.ndarray:
-    """Raw thermal DN → Kelvin (C2 L2 ST scale constants).
+    """Raw thermal DN → Kelvin (C2 L2 ST scale constants), float32 end to end.
 
-    Math in float64 (exact enough at these magnitudes), stored as
-    float32: six scenes × three bands in f64 was ~7 GB of reads —
-    the memory the background-reaper killed us for (Tier-1).
+    An f64 intermediate doubles peak memory on full-tile arrays (~220 MB
+    per layer); f32 precision loss (≈1e-4 K) is far below every threshold
+    this pipeline uses.
     """
-    return (dn.astype("float64") * ST_SCALE + ST_OFFSET).astype("float32")
+    return (dn.astype("float32", copy=False) * np.float32(ST_SCALE)
+            + np.float32(ST_OFFSET))
 
 
 def scale_sr_dn(dn: np.ndarray) -> np.ndarray:
-    """Raw SR DN → surface reflectance (float32 storage, f64 math)."""
-    return (dn.astype("float64") * SR_SCALE + SR_OFFSET).astype("float32")
+    """Raw SR DN → surface reflectance, float32 end to end (same reasoning)."""
+    return (dn.astype("float32", copy=False) * np.float32(SR_SCALE)
+            + np.float32(SR_OFFSET))
 
 
 def qa_mask(qa: np.ndarray) -> np.ndarray:
@@ -128,14 +134,18 @@ def _open(href: str):
     ) from last
 
 
-def _median(arrays: list[np.ndarray], valid: np.ndarray) -> np.ndarray:
-    stack = np.stack([np.where(valid, a, np.nan).astype("float32",
-                                                       copy=False)
-                      for a in arrays])
+def _median_inplace(stack: np.ndarray, valid: np.ndarray) -> np.ndarray:
+    """NaN-median over axis 0, MUTATING `stack` (caller must not reuse it).
+
+    `overwrite_input=True` avoids a second (k,h,w) copy — on ~55 Mpx tiles
+    that duplicate is ~1 GB of transient peak per median call, which is
+    what pushed workers over the OOM line.
+    """
+    np.copyto(stack, np.nan, where=~valid)
     with warnings.catch_warnings():
         # all-invalid columns legitimately yield "Mean of empty slice"
         warnings.simplefilter("ignore", RuntimeWarning)
-        return np.nanmedian(stack, axis=0)
+        return np.nanmedian(stack, axis=0, overwrite_input=True)
 
 
 def _aoi_window(src: rasterio.DatasetReader, aoi_wgs84: tuple) -> Window:
@@ -178,57 +188,85 @@ def _reproject(arr: np.ndarray, *, src_t, src_crs, dst_t, dst_crs,
     return dst
 
 
-def _read_scene_aligned(meta: dict, ref: dict) -> dict:
-    """Read one scene and put it on ref's grid.
+def _is_native(meta: dict, ref: dict) -> bool:
+    return meta["crs"] == ref["crs"] and meta["grid_t"] == ref["grid_t"]
 
-    Same-grid scenes (the common case) read the ref window natively;
-    mis-gridded scenes (real: a 2002 tile-year mixed transforms) are
-    resampled — QA with nearest (bit flags must not interpolate), SR/ST
-    with bilinear after DN0→nan so fill never smears.
-    """
-    item = meta["item"]
-    assets = item["assets"]
-    plat = item["platform"]
-    native = (meta["crs"] == ref["crs"]
-              and meta["grid_t"] == ref["grid_t"])
+
+def _read_qa(meta: dict, ref: dict) -> np.ndarray:
+    """Full-res QA for one scene on ref's grid (nearest — bit flags)."""
+    assets = meta["item"]["assets"]
+    native = _is_native(meta, ref)
     win = ref["aoi_win"] if native else meta["aoi_win"]
-
     with _open(assets["qa_pixel"]) as src:
         qa = src.read(1, window=win)
-    with _open(assets["red"]) as src:
-        red = src.read(1, window=win)
-    with _open(assets["nir08"]) as src:
-        nir = src.read(1, window=win)
-    with _open(assets[thermal_key(plat)]) as src:
+    if native:
+        return qa.astype("uint16", copy=False)
+    return _reproject(
+        qa.astype("uint16"), src_t=meta["aoi_t"], src_crs=meta["crs"],
+        dst_t=ref["out_t"], dst_crs=ref["crs"],
+        shape=(ref["aoi_win"].height, ref["aoi_win"].width),
+        resampling=Resampling.nearest, dst_fill=np.uint16(0xFFFF))
+
+
+def _read_st_layer(meta: dict, ref: dict) -> np.ndarray:
+    """Full-res scaled thermal layer (f32, NaN where DN==0) on ref's grid."""
+    assets = meta["item"]["assets"]
+    native = _is_native(meta, ref)
+    win = ref["aoi_win"] if native else meta["aoi_win"]
+    with _open(assets[thermal_key(meta["item"]["platform"])]) as src:
         st = src.read(1, window=win)
+    st = st.astype("float32")  # promote BEFORE the NaN mask — np.where with
+    # a python-float NaN promotes uint16 → float64 (verified numpy 2.5.5)
+    if native:
+        return scale_st_dn(np.where(st == 0, np.float32("nan"), st))
+    st = _reproject(np.where(st == 0, np.float32("nan"), st),
+                    src_t=meta["aoi_t"], src_crs=meta["crs"],
+                    dst_t=ref["out_t"], dst_crs=ref["crs"],
+                    shape=(ref["aoi_win"].height, ref["aoi_win"].width),
+                    resampling=Resampling.bilinear, dst_fill=np.nan,
+                    src_nodata=np.nan)
+    return scale_st_dn(st)
 
-    if not native:
-        shape = (ref["aoi_win"].height, ref["aoi_win"].width)
-        common = {"src_t": meta["aoi_t"], "src_crs": meta["crs"],
-                      "dst_t": ref["out_t"], "dst_crs": ref["crs"], "shape": shape}
-        qa = _reproject(qa.astype("uint16"), resampling=Resampling.nearest,
-                        dst_fill=np.uint16(0xFFFF), **common)
-        red = _reproject(np.where(red == 0, np.nan, red.astype("float32")),
-                         resampling=Resampling.bilinear, dst_fill=np.nan,
-                         src_nodata=np.nan, **common)
-        nir = _reproject(np.where(nir == 0, np.nan, nir.astype("float32")),
-                         resampling=Resampling.bilinear, dst_fill=np.nan,
-                         src_nodata=np.nan, **common)
-        st = _reproject(np.where(st == 0, np.nan, st.astype("float32")),
-                        resampling=Resampling.bilinear, dst_fill=np.nan,
-                        src_nodata=np.nan, **common)
-    else:
-        red = red.astype("float32")
-        nir = nir.astype("float32")
-        st = st.astype("float32")
 
-    return {"qa": qa,
-            "red": scale_sr_dn(red),
-            "nir": scale_sr_dn(nir),
-            "st_k": scale_st_dn(st),
-            "platform": plat,
-            "transform": ref["out_t"],
-            "crs": ref["crs"]}
+def _read_sr_pair(meta: dict, ref: dict, factor: int
+                  ) -> tuple[np.ndarray, np.ndarray]:
+    """(red, nir) at 1/factor resolution, scaled f32, NaN where DN==0.
+
+    The green/NDVI mask runs at GHSL's scale anyway (~100 m) — full-res
+    SR reads were ~1.7 GB per tile-year of pure waste (memory-wave
+    ruling). Native reads use GDAL overview decimation (out_shape);
+    mis-gridded scenes reproject onto the factor-scaled ref transform.
+    """
+    assets = meta["item"]["assets"]
+    native = _is_native(meta, ref)
+    h, w = ref["aoi_win"].height, ref["aoi_win"].width
+    out_shape = ((h + factor - 1) // factor, (w + factor - 1) // factor)
+
+    def band(key: str) -> np.ndarray:
+        if native:
+            with _open(assets[key]) as src:
+                raw = src.read(1, window=ref["aoi_win"], out_shape=out_shape)
+            raw = raw.astype("float32")
+            return scale_sr_dn(np.where(raw == 0, np.float32("nan"), raw))
+        with _open(assets[key]) as src:
+            raw = src.read(1, window=meta["aoi_win"])
+        raw = raw.astype("float32")
+        dst_t = ref["out_t"] * Affine(factor, 0, 0, 0, factor, 0)
+        arr = _reproject(np.where(raw == 0, np.float32("nan"), raw),
+                         src_t=meta["aoi_t"], src_crs=meta["crs"],
+                         dst_t=dst_t, dst_crs=ref["crs"], shape=out_shape,
+                         resampling=Resampling.bilinear, dst_fill=np.nan,
+                         src_nodata=np.nan)
+        return scale_sr_dn(arr)
+
+    return band("red"), band("nir08")
+
+
+def _repeat_up(arr: np.ndarray, factor: int, h: int, w: int) -> np.ndarray:
+    """Nearest upsample by integer factor, cropped to (h, w) — origin-aligned
+    with the [::factor] stride sampling used for the low-res valid mask."""
+    up = np.repeat(np.repeat(arr, factor, axis=0), factor, axis=1)
+    return up[:h, :w]
 
 
 def _built_on_grid(cfg: PipelineConfig, shape: tuple[int, int], transform,
@@ -436,43 +474,66 @@ def compute_tile_year(cfg: PipelineConfig, scenes: list[dict],
         "grid_t": ref_meta["grid_t"],
         "crs": ref_meta["crs"],
     }
-    reads = [_read_scene_aligned(m, ref) for m in metas]
+    # ---- Phase A: QA streamed one scene at a time → union mask ----------
+    # only one scene's QA (≤110 MB) plus the running mask live at once;
+    # QA arrays are dropped immediately unless calibrate needs them.
+    valid: np.ndarray | None = None
+    qa_keep: list[np.ndarray] | None = [] if with_platform_means else None
+    for m in metas:
+        mask = qa_mask(_read_qa(m, ref))
+        valid = mask if valid is None else (valid & mask)
+        if qa_keep is not None:
+            qa_keep.append(mask)  # only the mask is needed downstream
+    if valid is None:
+        raise RuntimeError("compute_tile_year called with no scenes")
 
-    valid = np.logical_and.reduce([qa_mask(r["qa"]) for r in reads])
+    # ---- Phase B: thermal layers streamed into one preallocated stack ---
+    k = len(metas)
+    stack = np.empty((k,) + valid.shape, dtype=np.float32)
+    for i, m in enumerate(metas):
+        off = np.float32(offsets.get(m["item"]["platform"], 0.0))
+        stack[i] = _read_st_layer(m, ref) + off
 
-    # per-platform composite means (calibrate_offsets only) — runs before
-    # QA is dropped, since it needs the per-scene masks
+    # per-platform composite means (calibrate_offsets only) — runs on a
+    # COPY of the subset rows because the main median consumes `stack`
     per_platform: dict[str, float] = {}
     if with_platform_means:
-        for plat in sorted({r["platform"] for r in reads}):
-            subset = [r for r in reads if r["platform"] == plat]
-            plat_valid = np.logical_and.reduce(
-                [qa_mask(r["qa"]) for r in subset])
-            st_plat = _median(
-                [r["st_k"] + offsets.get(r["platform"], 0.0) for r in subset],
-                plat_valid,
-            ) - 273.15
+        for plat in sorted({m["item"]["platform"] for m in metas}):
+            idx = [i for i, m in enumerate(metas)
+                   if m["item"]["platform"] == plat]
+            sub_valid = np.logical_and.reduce([qa_keep[i] for i in idx])
+            st_plat = _median_inplace(stack[idx].copy(), sub_valid)
+            st_plat = st_plat - np.float32(273.15)
             if np.isfinite(st_plat).any():
                 per_platform[plat] = float(np.nanmean(st_plat))
+        del qa_keep
 
-    # QA is dead after the masks — free ~100 MB/scene early (worker peak
-    # memory is what the background-reaper/OOM kills on big tiles)
-    for r in reads:
-        r.pop("qa", None)
+    # ---- Phase C: medians in place (stack is consumed, not copied) ------
+    lst_c = _median_inplace(stack, valid)
+    np.subtract(lst_c, np.float32(273.15), out=lst_c)
+    del stack
 
-    red_c = _median([r["red"] for r in reads], valid)
-    nir_c = _median([r["nir"] for r in reads], valid)
-    st_c = _median(
-        [r["st_k"] + offsets.get(r["platform"], 0.0) for r in reads], valid)
+    factor = SR_DECIM
+    h, w = valid.shape
+    valid_low = valid[::factor, ::factor]
+    red_stack = np.empty((k,) + valid_low.shape, dtype=np.float32)
+    nir_stack = np.empty_like(red_stack)
+    for i, m in enumerate(metas):
+        red_low, nir_low = _read_sr_pair(m, ref, factor)
+        red_stack[i] = red_low
+        nir_stack[i] = nir_low
+    red_c = _median_inplace(red_stack, valid_low)
+    nir_c = _median_inplace(nir_stack, valid_low)
+    del red_stack, nir_stack, metas
 
     denom = nir_c + red_c
-    ndvi = np.where(np.abs(denom) > 1e-6, (nir_c - red_c) / denom, np.nan)
-    lst_c = st_c - 273.15
+    ndvi_low = np.where(np.abs(denom) > 1e-6, (nir_c - red_c) / denom,
+                        np.float32("nan"))
+    ndvi = _repeat_up(ndvi_low, factor, h, w)
 
-    transform = reads[0]["transform"]
-    crs = reads[0]["crs"]
-    del reads, metas  # per-scene bands no longer needed (~1.7 GB on big tiles)
-    built = _built_on_grid(cfg, valid.shape, transform, crs, cfg.aoi_bbox)
+    transform = ref["out_t"]
+    crs = ref["crs"]
+    built = _built_on_grid(cfg, (h, w), transform, crs, cfg.aoi_bbox)
     green = np.isfinite(ndvi) & (ndvi >= cfg.green_ndvi_min)
 
     return {
