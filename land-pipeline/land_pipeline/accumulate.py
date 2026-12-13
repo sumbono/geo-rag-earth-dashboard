@@ -270,8 +270,12 @@ def _repeat_up(arr: np.ndarray, factor: int, h: int, w: int) -> np.ndarray:
 
 
 def _built_on_grid(cfg: PipelineConfig, shape: tuple[int, int], transform,
-                   crs, aoi_wgs84: tuple) -> np.ndarray:
+                   crs, bounds4326: tuple) -> np.ndarray:
     """Built-up surface fraction on the tile grid (nan where unknown).
+
+    `bounds4326` is the TILE's ground footprint — windowing GHSL to the
+    whole AOI instead cost a ~1.7GB country-sized read (+NaN copy) per
+    tile per worker and was the last OOM source at workers=3.
 
     Config override (tests) is read directly; production does a windowed
     range-read of the verified GHSL COG (bucket jrc-ghsl, R2023A/E2025).
@@ -289,7 +293,7 @@ def _built_on_grid(cfg: PipelineConfig, shape: tuple[int, int], transform,
                       resampling=Resampling.nearest)
             return dst
     src = _ghsl_src()  # cached handle — reopening per tile refetched headers
-    tw = transform_bounds("EPSG:4326", src.crs, *aoi_wgs84, densify_pts=21)
+    tw = transform_bounds("EPSG:4326", src.crs, *bounds4326, densify_pts=21)
     win = window_from_bounds(*tw, transform=src.transform)
     win = win.round_offsets(op="floor").round_lengths(op="ceil")
     win = win.intersection(Window(0, 0, src.width, src.height))
@@ -533,7 +537,12 @@ def compute_tile_year(cfg: PipelineConfig, scenes: list[dict],
 
     transform = ref["out_t"]
     crs = ref["crs"]
-    built = _built_on_grid(cfg, (h, w), transform, crs, cfg.aoi_bbox)
+    # GHSL window must be the TILE footprint, not the whole AOI — reading
+    # country-sized windows per tile cost ~1.7GB (+NaN copy) per worker
+    # and was the remaining OOM source at workers=3 (peak 13.9GB).
+    tile_b = win_bounds(Window(0, 0, w, h), transform)
+    tile_b4326 = transform_bounds(crs, "EPSG:4326", *tile_b, densify_pts=21)
+    built = _built_on_grid(cfg, (h, w), transform, crs, tile_b4326)
     green = np.isfinite(ndvi) & (ndvi >= cfg.green_ndvi_min)
 
     return {
