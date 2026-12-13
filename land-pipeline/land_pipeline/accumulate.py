@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import time
+import traceback
 import warnings
 from concurrent.futures import ProcessPoolExecutor
 from multiprocessing import get_context
@@ -348,8 +349,19 @@ def _process_tile_task(cfg: PipelineConfig, year: int, tile: str,
 
 
 def _task(args: tuple) -> str:
-    """Picklable trampoline for ProcessPoolExecutor.map/starmap-free use."""
-    return _process_tile_task(*args)
+    """Picklable trampoline for ProcessPoolExecutor.map/starmap-free use.
+
+    Any child exception is persisted next to the intended partial so a
+    BrokenProcessPool in the parent still leaves a readable cause.
+    """
+    try:
+        return _process_tile_task(*args)
+    except BaseException:
+        cfg, year, tile = args[0], args[1], args[2]
+        fail = _partial_path(cfg, year, tile).with_suffix(".FAILED")
+        fail.parent.mkdir(parents=True, exist_ok=True)
+        fail.write_text(traceback.format_exc())
+        raise  # chained: original cause stays visible under any write error
 
 
 def _merge_year(cfg: PipelineConfig, year: int, region_ids: list[str],
@@ -427,16 +439,9 @@ def compute_tile_year(cfg: PipelineConfig, scenes: list[dict],
     reads = [_read_scene_aligned(m, ref) for m in metas]
 
     valid = np.logical_and.reduce([qa_mask(r["qa"]) for r in reads])
-    red_c = _median([r["red"] for r in reads], valid)
-    nir_c = _median([r["nir"] for r in reads], valid)
-    st_c = _median(
-        [r["st_k"] + offsets.get(r["platform"], 0.0) for r in reads], valid)
 
-    denom = nir_c + red_c
-    ndvi = np.where(np.abs(denom) > 1e-6, (nir_c - red_c) / denom, np.nan)
-    lst_c = st_c - 273.15
-
-    # per-platform composite means (calibrate_offsets only)
+    # per-platform composite means (calibrate_offsets only) — runs before
+    # QA is dropped, since it needs the per-scene masks
     per_platform: dict[str, float] = {}
     if with_platform_means:
         for plat in sorted({r["platform"] for r in reads}):
@@ -450,8 +455,23 @@ def compute_tile_year(cfg: PipelineConfig, scenes: list[dict],
             if np.isfinite(st_plat).any():
                 per_platform[plat] = float(np.nanmean(st_plat))
 
+    # QA is dead after the masks — free ~100 MB/scene early (worker peak
+    # memory is what the background-reaper/OOM kills on big tiles)
+    for r in reads:
+        r.pop("qa", None)
+
+    red_c = _median([r["red"] for r in reads], valid)
+    nir_c = _median([r["nir"] for r in reads], valid)
+    st_c = _median(
+        [r["st_k"] + offsets.get(r["platform"], 0.0) for r in reads], valid)
+
+    denom = nir_c + red_c
+    ndvi = np.where(np.abs(denom) > 1e-6, (nir_c - red_c) / denom, np.nan)
+    lst_c = st_c - 273.15
+
     transform = reads[0]["transform"]
     crs = reads[0]["crs"]
+    del reads, metas  # per-scene bands no longer needed (~1.7 GB on big tiles)
     built = _built_on_grid(cfg, valid.shape, transform, crs, cfg.aoi_bbox)
     green = np.isfinite(ndvi) & (ndvi >= cfg.green_ndvi_min)
 
