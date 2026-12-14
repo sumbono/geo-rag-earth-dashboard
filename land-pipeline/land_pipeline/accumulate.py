@@ -674,11 +674,14 @@ def run_accumulate(cfg: PipelineConfig) -> Path:
 
     if tasks:
         if cfg.workers > 1 and len(tasks) > 1:
-            # spawn (not fork): workers import GDAL-backed libs fresh, no
-            # inherited handles; each worker opens GHSL/boundaries lazily
+            # fork (not spawn):7 spawn children re-importing the geospatial
+            # stack cost ~1.2GB EACH up front — the measured 14.3GB OOM at
+            # launch. Fork inherits the parent's imports copy-on-write; the
+            # parent holds no open GDAL/rasterio handles at fork time (GHSL
+            # and boundaries open lazily INSIDE children), so COW is safe.
             with ProcessPoolExecutor(
                     max_workers=min(cfg.workers, len(tasks)),
-                    mp_context=get_context("spawn")) as pool:
+                    mp_context=get_context("fork")) as pool:
                 for _ in pool.map(_task, tasks):
                     pass
         else:
