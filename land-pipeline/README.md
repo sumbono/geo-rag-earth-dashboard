@@ -7,7 +7,7 @@ data, and packages the fixtures the dashboard's Land Analysis door serves.
 ## Rerun (from this directory)
 
 ```bash
-python -m venv .venv && .venv/bin/pip install -r requirements.txt
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python -m land_pipeline --stage all --config config/ksa-default.json
 ```
 
@@ -43,3 +43,41 @@ method → alternate catalog (Earth Search / eodag) → stop and ask.
   (GHS-BUILT-S **R2023A**, epoch E2025, 100 m, EPSG:54009 — the public
   bucket carries R2023A for `ghs-built-s`; R2025A exists only in the WUP
   series. Values are m² built per 100 m cell, fraction = DN / 10000).
+
+## Methodology notes (honest warts included)
+
+- **Shortlisting:** per tile-year the manifest keeps the ≤2 least-cloudy
+  scenes with dry-season (JJA) months sorted first (`config`:
+  `max_scenes_per_tile_year: 2`, `prefer_months`). This mirrors the
+  course's "least-cloudy, dry-season-first" rule but is deliberately
+  aggressive; where JJA scenes are cloudy it can pick worse scenes than
+  winter alternatives.
+- **Observed consequence:** Ar Rayth (Jazan) has an honest NULL for 2012 —
+  its only two JJA scenes that year (18% and 55% cloud) were fully clouded
+  over its mountain footprint. The pipeline logs the gap and ships a NULL
+  rather than fabricating a mean.
+- **2002→2003 step:** the country-mean series jumps ~7.8 °C between 2002
+  and 2003 because Landsat-7's SLC failed in May 2003 — 2002 is full
+  imaging, later years are SLC-off with different valid-pixel populations.
+  Treat the early-2000s level shift as a sensor-era artifact, not climate.
+- **Corrupt upstream blobs:** the USGS→Microsoft mirror serves some band
+  files as HTML wearing TIFF headers (verified: LE07_L2SP_162038 SR_B3).
+  The pipeline validates every band file up front, drops corrupt scenes
+  with a stderr log, and fails loudly only if a tile-year has nothing
+  usable left.
+
+## Sensor-offset calibration (optional, one-off)
+
+```bash
+.venv/bin/python -m land_pipeline.calibrate_offsets --config config/ksa-default.json
+```
+Prints a `sensor_offsets_k` JSON block from overlap-year means (landsat-8
+as reference). Defaults are 0.0; paste results into the config and rerun
+`--stage accumulate` if a meaningful bias shows up. The manifest records
+whatever offsets were used.
+
+## Shipped artifact budget (D7)
+
+Fixtures are capped at ~15 MB: the GIF animation was dropped entirely
+(mp4 is primary), and frames ship as WebP quality 55. If you raise frame
+quality or re-add formats, re-check `du -sb fixtures/land-analysis`.

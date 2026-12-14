@@ -95,7 +95,9 @@ def run_frames(cfg: PipelineConfig) -> list[Path]:
     for year in sorted(buffers):
         rgba = _rgba(buffers[year], norm, cmap)
         path = out_dir / f"frame_{year}.webp"
-        Image.fromarray(rgba, mode="RGBA").save(path, "WEBP")
+        # quality=55: smooth LST maps compress well; the15MB committed
+        # fixture budget (D7) is the constraint, mp4 is the primary anim
+        Image.fromarray(rgba, mode="RGBA").save(path, "WEBP", quality=55)
         frame_paths.append(path)
         anim_frames.append(_animation_frame(rgba, year))
 
@@ -109,6 +111,6 @@ def run_frames(cfg: PipelineConfig) -> list[Path]:
     finally:
         writer.close()
 
-    gif = anim_dir / "land_analysis_ksa.gif"
-    imageio.mimsave(gif, anim_frames, duration=1.0 / ANIM_FPS, loop=0)
+    # GIF dropped at the size-budget ladder (D7: fixtures ≤15MB — the mp4
+    # is the primary animation; a19MB GIF blew the budget on its own)
     return frame_paths

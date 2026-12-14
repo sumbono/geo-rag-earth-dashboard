@@ -61,6 +61,14 @@ This is the documented public default (`DEMO_USER` / `DEMO_PASSWORD` in
 `.env`, seeded on first boot) — change both before exposing the stack
 beyond localhost, along with `JWT_SECRET` / `REFRESH_SECRET`.
 
+## Land Analysis (second door, in progress)
+
+`fixtures/land-analysis/` holds the precomputed 2002–2026 Saudi Arabia
+land-surface-temperature dataset (147 governorates × 25 years, animated
+map, manifest with method/honesty metadata) produced by the offline
+`land-pipeline/` package — see `land-pipeline/README.md` for methodology
+and rerun instructions. The dashboard UI for it arrives with Plan 2.
+
 ## Screenshots
 
 Landing page:
