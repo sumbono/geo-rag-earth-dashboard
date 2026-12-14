@@ -24,7 +24,6 @@ class PipelineConfig:
     max_scenes_per_tile_year: int = 6
     prefer_months: tuple[int, ...] = (6, 7, 8)    # JJA dry-season preference
     sensor_offsets_k: dict[str, float] | None = None  # {"landsat-5": 0.0, ...}
-    keep_full_res: bool = False
     display_px: int = 2048                        # long side, EPSG:3857
     workers: int = 4                              # parallel tile-year processes
     green_ndvi_min: float = 0.2

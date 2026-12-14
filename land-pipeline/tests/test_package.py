@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pandas as pd
 import psycopg
@@ -84,10 +85,13 @@ def package_out(tmp_path, mock_local_stac):
 def test_manifest_schema_and_no_hardcoded_date(package_out):
     m = json.loads((package_out / "manifest.json").read_text())
     assert set(m) >= {"product", "years", "generated_at", "color_scale",
-                      "frame_bounds", "attribution", "not_used", "checksums"}
+                      "frame_bounds", "attribution", "not_used", "checksums",
+                      "selection_method", "known_limitations"}
     assert m["years"] == list(range(2002, 2027))
     assert m["not_used"] == "Google Earth Engine"
     assert "CC BY-SA 2.0" in m["attribution"]
+    assert isinstance(m["known_limitations"], list) and len(m["known_limitations"]) >= 4
+    assert "composite" in m["selection_method"]   # metric named honestly
     w, s, e, n = m["frame_bounds"]
     assert w < e and s < n                          # valid lon/lat corners
     # generated_at must be fresh (no hardcoded date): matches this test run
@@ -115,3 +119,17 @@ def test_regions_geojson_simplifies_within_budget(package_out):
     gj = json.loads((package_out / "regions.geojson").read_text())
     assert len(gj["features"]) == N_REGIONS
     assert (package_out / "regions.geojson").stat().st_size < 2_000_000
+
+
+def test_shipped_artifacts_meet_budget_and_carry_stats():
+    """Regression guard for the SHIPPED product (not the synthetic fixture):
+    the plan's own2MB geojson budget (missed once in production) and the
+    spec's 'stats attached' requirement (review Important #2/#3)."""
+    shipped = Path(__file__).resolve().parents[2] / "fixtures" / "land-analysis"
+    regions_path = shipped / "regions.geojson"
+    assert regions_path.exists(), "shipped fixtures missing"
+    assert regions_path.stat().st_size < 2_000_000
+    gj = json.loads(regions_path.read_text())
+    props = gj["features"][0]["properties"]
+    assert {"mean_c", "warming_rate_c_per_yr", "null_years",
+            "stats_year"} <= set(props)

@@ -421,6 +421,25 @@ def _partial_path(cfg: PipelineConfig, year: int, tile: str) -> Path:
     return cfg.out_dir / "checkpoints" / "partials" / f"{year}_{tile}.npz"
 
 
+def _verify_partial_scenes(path: Path, scene_ids: list[str]) -> None:
+    """Resume must not mix scene sets (review Important #6): each partial
+    carries a fingerprint of the scene ids that produced it; a changed
+    selection (e.g. cap or cloud threshold) must fail loudly instead of
+    silently merging old and new composites."""
+    try:
+        with np.load(path, allow_pickle=False) as data:
+            stored = sorted(str(x) for x in data["scenes"])
+    except (KeyError, OSError, ValueError) as exc:
+        raise RuntimeError(
+            f"partial {path.name} has no scene fingerprint — delete "
+            f"{path.parent} to reprocess") from exc
+    if stored != sorted(scene_ids):
+        raise RuntimeError(
+            f"partial {path.name} was built from a different scene set "
+            f"({len(stored)} vs {len(scene_ids)} scenes) — delete "
+            f"{path.parent} to reprocess")
+
+
 # per-worker boundary cache (spawn workers re-import this module)
 _REGION_CACHE: dict[str, gpd.GeoDataFrame] = {}
 
@@ -458,7 +477,8 @@ def _process_tile_task(cfg: PipelineConfig, year: int, tile: str,
     tmp = partial.with_name(partial.stem + ".tmp.npz")
     np.savez(tmp, sums=comp["sums"], patch_idx=comp["patch_idx"],
              patch_val=comp["patch_val"],
-             region_ids=np.array(comp["region_ids"]))
+             region_ids=np.array(comp["region_ids"]),
+             scenes=np.array(sorted(s["id"] for s in scenes)))
     tmp.replace(partial)  # atomic: readers never see a half-written partial
     return str(partial)
 
@@ -485,10 +505,13 @@ def _merge_year(cfg: PipelineConfig, year: int, region_ids: list[str],
     """Sum partials in sorted order — identical to the old sequential
     accumulate (same order → same float bits → byte-identical CSV)."""
     partials = sorted(_partial_dir(cfg).glob(f"{year}_*.npz"))
-    if len(partials) != len(expected_tiles):
+    expected_names = {f"{year}_{t}.npz" for t in expected_tiles}
+    actual_names = {p.name for p in partials}
+    if actual_names != expected_names:
         raise RuntimeError(
-            f"year {year}: {len(partials)} partials for "
-            f"{len(expected_tiles)} expected tiles")
+            f"year {year}: partial set mismatch — missing "
+            f"{sorted(expected_names - actual_names)[:5]}, extra "
+            f"{sorted(actual_names - expected_names)[:5]}")
     accum = np.zeros((len(region_ids), len(COLUMNS)), dtype="float64")
     buffer = np.full((grid.height, grid.width), np.nan, dtype="float32")
     flat = buffer.reshape(-1)
@@ -752,10 +775,13 @@ def run_accumulate(cfg: PipelineConfig) -> Path:
             if str(year) in years)
         expected[year] = year_tiles
         for tile in year_tiles:
-            if _partial_path(cfg, year, tile).exists():
-                continue
             entry = selected["tile_years"][tile][str(year)]
             scenes = [items[sid] for sid in entry["scenes"]]
+            partial = _partial_path(cfg, year, tile)
+            if partial.exists():
+                _verify_partial_scenes(
+                    partial, [s["id"] for s in scenes])
+                continue
             tasks.append((cfg, year, tile, scenes, region_ids, boundaries))
 
     if tasks:

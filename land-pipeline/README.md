@@ -1,8 +1,11 @@
 # land-pipeline
 
-Offline pipeline that computes annual land-surface temperature (LST) for the
-whole Kingdom of Saudi Arabia, 2002–2026, from public Landsat Collection 2
-data, and packages the fixtures the dashboard's Land Analysis door serves.
+Offline pipeline that computes per-year land-surface temperature (LST)
+**composites** for the whole Kingdom of Saudi Arabia, 2002–2026, from
+public Landsat Collection 2 data, and packages the fixtures the dashboard's
+Land Analysis door serves. The metric behind `mean_c` is a *JJA-preferred,
+clear-sky, ≤2-scene median composite* — **not** a calendar-year mean (see
+"Methodology notes" and the manifest's `known_limitations`).
 
 ## Rerun (from this directory)
 
@@ -56,10 +59,15 @@ method → alternate catalog (Earth Search / eodag) → stop and ask.
   its only two JJA scenes that year (18% and 55% cloud) were fully clouded
   over its mountain footprint. The pipeline logs the gap and ships a NULL
   rather than fabricating a mean.
-- **2002→2003 step:** the country-mean series jumps ~7.8 °C between 2002
-  and 2003 because Landsat-7's SLC failed in May 2003 — 2002 is full
-  imaging, later years are SLC-off with different valid-pixel populations.
-  Treat the early-2000s level shift as a sensor-era artifact, not climate.
+- **2002→2003 dip (not a level shift):** the country mean falls
+  50.4 → 42.6 °C in 2003, then recovers to ~49 in 2004–2005. The dominant
+  observable change is the Landsat-5 scene count collapsing from 2028
+  (2002) to 158 (2003); Landsat-7's SLC failure (May 2003) coincides but
+  does not fully explain it — 2004/2005 are also SLC-off and sit near 49.
+  Cross-sensor offsets were never calibrated (`sensor_offsets_k: {}`).
+  **The dip is not fully attributed: treat early-2000s swings as
+  instrumental/sensor-era artifacts, not climate signal.** This is also
+  recorded in the manifest's `known_limitations` for the UI to render.
 - **Corrupt upstream blobs:** the USGS→Microsoft mirror serves some band
   files as HTML wearing TIFF headers (verified: LE07_L2SP_162038 SR_B3).
   The pipeline validates every band file up front, drops corrupt scenes

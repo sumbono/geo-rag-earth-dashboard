@@ -162,3 +162,15 @@ def test_chunk_invariance(tmp_path, mock_local_stac, monkeypatch):
     assert (fin_a ^ fin_b).sum() <= 0.001 * da.size   # nan sets agree ≤0.1%
     both = fin_a & fin_b
     np.testing.assert_allclose(da[both], db[both], rtol=0, atol=1.0)
+
+
+def test_partial_scene_fingerprint_mismatch_raises(e2e_cfg):
+    """Resume must refuse partials built from a different scene set
+    (review Important #6 — silent old/new mixing on selection change)."""
+    run_stage("accumulate", e2e_cfg)
+    p = (e2e_cfg.out_dir / "checkpoints" / "partials" / "2020_p165r043.npz")
+    data = dict(np.load(p, allow_pickle=False))
+    data["scenes"] = np.array(["SOME_OTHER_SCENE"])
+    np.savez(p, **data)
+    with pytest.raises(RuntimeError, match="different scene set"):
+        run_stage("accumulate", e2e_cfg)

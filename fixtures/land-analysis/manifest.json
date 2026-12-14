@@ -28,7 +28,7 @@
   2025,
   2026
  ],
- "generated_at": "2026-12-14T21:06:32.455100+00:00",
+ "generated_at": "2026-12-14T21:34:02.005297+00:00",
  "resolution_m": 30,
  "sensors": [
   "landsat-5",
@@ -56,6 +56,14 @@
  ],
  "attribution": "Landsat: USGS; Boundaries: geoBoundaries (CC BY-SA 2.0)",
  "not_used": "Google Earth Engine",
+ "selection_method": "<=2 least-cloudy Landsat scenes per tile-year, dry-season (JJA) months sorted first; median composite of QA-cleared pixels",
+ "known_limitations": [
+  "mean_c is a JJA-preferred clear-sky <=2-scene composite, not a calendar-year mean",
+  "country-mean dip ~7.8C at 2003 (L5 scene count collapses 2028->158) is a sensor-era artifact, not fully attributed - treat early-2000s swings as instrumental, not climate",
+  "Ar Rayth (Jazan) has NULL mean_c in 2012: its two dry-season scenes were fully clouded over the governorate",
+  "sensor_offsets_k is {} (cross-sensor calibration not run); warming rates span Landsat 5/7/8/9 unharmonized",
+  "corrupt upstream band files (HTML payloads) were dropped per-scene; drops are logged during the run"
+ ],
  "checksums": {
   "animation/land_analysis_ksa.mp4": "sha256:b1ed3c29219810ab85ae1e116ac6d657ae2ae150cd374d5ab65b715eed92ef61",
   "color_scale.json": "sha256:37249cd316787aafba5f376f9e68a433dc466fbdfc32d9c09b9c3d0b334dad8b",
@@ -84,7 +92,7 @@
   "frames/frame_2024.webp": "sha256:1e24a0864a274f02a26be9a62b5e36cc11b503a486696bc1951f73be3f4b0520",
   "frames/frame_2025.webp": "sha256:b3b40e53dae5db9464981c2a793b420455a67559c5d56a2cbfc6c01896457af0",
   "frames/frame_2026.webp": "sha256:ec415e2506137698a62b9f5636b53232c6408c99bfce647c9c6c6169e428b88b",
-  "regions.geojson": "sha256:38ddd029328d058f99e14a49f177d3cb82b771042da2c719ff4e188d6f536965",
+  "regions.geojson": "sha256:53cdcc2413e096f6aaec75d4186b26221bd536d5c4e57b53a3ee56617da3e5be",
   "seed.sql": "sha256:03023cec003b1ab0d231ff27d52febf8e670108ce3515d1872e724e15e3f7209"
  }
 }

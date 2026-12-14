@@ -29,8 +29,6 @@ def build_parser() -> argparse.ArgumentParser:
                         help="override year range, e.g. 2002:2026")
     parser.add_argument("--out", default=None, metavar="DIR",
                         help="override out_dir")
-    parser.add_argument("--keep-full-res", action="store_true",
-                        help="persist full-resolution COGs under out/ (opt-in, D7)")
     return parser
 
 
@@ -41,8 +39,6 @@ def config_from_args(args: argparse.Namespace) -> PipelineConfig:
         cfg = replace(cfg, years=tuple(range(int(start), int(end) + 1)))
     if args.out:
         cfg = replace(cfg, out_dir=Path(args.out))
-    if args.keep_full_res:
-        cfg = replace(cfg, keep_full_res=True)
     return cfg
 
 

@@ -25,7 +25,8 @@ from land_pipeline.grid import display_grid
 LST_METHOD = ("USGS Landsat C2 L2 Surface Temperature product; "
               "DN*0.00341802+149.0 -> K -> degC; sensor offsets applied")
 # ~55 m at the equator; keeps KSA ADM2 well under the 2 MB web budget
-SIMPLIFY_TOLERANCE_DEG = 0.0005
+SIMPLIFY_TOLERANCE_DEG = 0.0007  # tuned so the SHIPPED KSA ADM2 file stays
+# under the plan's2MB budget (0.0005 shipped2.24MB — review Important #2)
 
 _SEED_COLUMNS = ["region_id", "year", "region_name", "mean_c",
                  "built_mean_c", "green_mean_c", "anomaly_c",
@@ -106,6 +107,21 @@ def run_package(cfg: PipelineConfig) -> Path:
     regions = gpd.read_file(ensure_boundaries(cfg)).to_crs("EPSG:4326")
     regions["geometry"] = regions.geometry.simplify(
         SIMPLIFY_TOLERANCE_DEG, preserve_topology=True)
+
+    # stats attached per spec §6a ("simplified governorate GeoJSON with
+    # stats attached"): latest-year snapshot + per-region trend + NULL
+    # count; the full per-year series lives in seed.sql
+    latest_year = max(cfg.years)
+    latest = derived[derived["year"] == latest_year].set_index("region_id")
+    nulls = derived.assign(_n=derived["mean_c"].isna()).groupby(
+        "region_id")["_n"].sum()
+    regions["stats_year"] = latest_year
+    for col in ("mean_c", "built_mean_c", "green_mean_c", "anomaly_c",
+                "warming_rate_c_per_yr"):
+        regions[col] = [None if pd.isna(v) else float(v)
+                        for v in regions["region_id"].map(latest[col])]
+    regions["null_years"] = (regions["region_id"].map(nulls)
+                             .fillna(0).astype(int))
     regions.to_file(fx / "regions.geojson", driver="GeoJSON")
 
     shutil.copy(cfg.out_dir / "color_scale.json", fx / "color_scale.json")
@@ -141,6 +157,23 @@ def run_package(cfg: PipelineConfig) -> Path:
         "frame_bounds": list(grid.bounds_wgs84),
         "attribution": f"Landsat: USGS; {ATTRIBUTION}",
         "not_used": "Google Earth Engine",
+        "selection_method": (
+            "<=2 least-cloudy Landsat scenes per tile-year, dry-season "
+            "(JJA) months sorted first; median composite of QA-cleared "
+            "pixels"),
+        "known_limitations": [
+            ("mean_c is a JJA-preferred clear-sky <=2-scene composite, "
+             "not a calendar-year mean"),
+            ("country-mean dip ~7.8C at 2003 (L5 scene count collapses "
+             "2028->158) is a sensor-era artifact, not fully attributed "
+             "- treat early-2000s swings as instrumental, not climate"),
+            ("Ar Rayth (Jazan) has NULL mean_c in 2012: its two "
+             "dry-season scenes were fully clouded over the governorate"),
+            ("sensor_offsets_k is {} (cross-sensor calibration not run); "
+             "warming rates span Landsat 5/7/8/9 unharmonized"),
+            ("corrupt upstream band files (HTML payloads) were dropped "
+             "per-scene; drops are logged during the run"),
+        ],
         "checksums": checksums,
     }
     (fx / "manifest.json").write_text(json.dumps(manifest, indent=1))
