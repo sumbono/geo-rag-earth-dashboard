@@ -33,3 +33,25 @@ def test_zero_count_region_raises():
     with pytest.raises(CheckpointError) as ei:
         finalize_zonal(df)
     assert "R" in str(ei.value)
+
+
+def test_single_year_zero_is_null_not_fatal():
+    """A region-year with no valid pixels is an honest NULL (observed:
+    Ar Rayth 2012 under cap-2 dry-season shortlisting); only ALL-years
+    zero raises."""
+    rows = [
+        {"region_id": "R", "region_name": "R", "year": 2011,
+         "sum_c": 100.0, "count_c": 10,
+         "sum_built_c": 0.0, "count_built_c": 0,
+         "sum_green_c": 0.0, "count_green_c": 0,
+         "sum_ndvi": 1.0, "count_ndvi": 10},
+        {"region_id": "R", "region_name": "R", "year": 2012,
+         "sum_c": 0.0, "count_c": 0,
+         "sum_built_c": 0.0, "count_built_c": 0,
+         "sum_green_c": 0.0, "count_green_c": 0,
+         "sum_ndvi": 0.0, "count_ndvi": 0},
+    ]
+    final = finalize_zonal(pd.DataFrame(rows))
+    row2012 = final[final["year"] == 2012].iloc[0]
+    assert pd.isna(row2012["mean_c"])          # NULL, not raised, not 0
+    assert final[final["year"] == 2011]["mean_c"].item() == pytest.approx(10.0)

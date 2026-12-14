@@ -2,12 +2,14 @@
 
 Means are ALWAYS computed as (Σsum / Σcount) across tiles — a mean-of-means
 would bias any region split across scene windows. `built_mean_c` /
-`green_mean_c` are null (not 0) when their count is 0; a region with
-count_c == 0 has no valid pixels at all and fails loudly (CheckpointError).
+`green_mean_c` are null (not 0) when their count is 0; a region-YEAR
+with count_c == 0 is an honest NULL (logged), while a region with zero
+count in EVERY year fails loudly (CheckpointError).
 """
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import geopandas as gpd
@@ -25,14 +27,28 @@ _MEAN_COLS = {
 
 
 def finalize_zonal(table: pd.DataFrame) -> pd.DataFrame:
-    """Group tile-partials to region×year grain and divide once."""
+    """Group tile-partials to region×year grain and divide once.
+
+    A region-YEAR with zero valid pixels becomes an honest NULL (observed
+    reality: cap-2 + dry-season-first shortlisting left Ar Rayth with only
+    two summer scenes in 2012, both fully clouded over its mountain
+    footprint — one NULL beats a fabricated mean or a pipeline abort). A
+    region with zero count across ALL years means it was never covered at
+    all — that is a real defect and raises.
+    """
     group_cols = ["region_id", "year"] if "year" in table.columns else ["region_id"]
     sums = table.groupby(group_cols, as_index=False).sum(numeric_only=True)
 
-    zero = sums.loc[sums["count_c"] == 0, "region_id"].unique()
-    if len(zero):
+    dead = sums.groupby("region_id")["count_c"].sum()
+    dead = dead[dead == 0].index
+    if len(dead):
         raise CheckpointError(
-            f"region(s) with zero valid pixels: {sorted(str(z) for z in zero)}")
+            f"region(s) with zero valid pixels in EVERY year: "
+            f"{sorted(str(d) for d in dead)}")
+    empty_years = sums.loc[sums["count_c"] == 0, ["region_id", "year"]]
+    if len(empty_years):
+        print(f"land_pipeline: honest NULL(s) for zero-coverage region-years: "
+              f"{empty_years.to_dict('records')}", file=sys.stderr, flush=True)
 
     for out_col, (s_col, c_col) in _MEAN_COLS.items():
         counts = sums[c_col]

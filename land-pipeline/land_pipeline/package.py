@@ -33,8 +33,14 @@ _SEED_COLUMNS = ["region_id", "year", "region_name", "mean_c",
 
 
 def _ols_slope(years: pd.Series, values: pd.Series) -> float:
-    return float(np.polyfit(years.to_numpy(dtype=float),
-                            values.to_numpy(dtype=float), 1)[0])
+    """OLS slope over FINITE points only (honest-NULL region-years drop
+    out of the fit instead of poisoning it with NaN)."""
+    y = years.to_numpy(dtype=float)
+    v = values.to_numpy(dtype=float)
+    ok = np.isfinite(v)
+    if ok.sum() < 2:
+        return float("nan")
+    return float(np.polyfit(y[ok], v[ok], 1)[0])
 
 
 def derive_metrics(table: pd.DataFrame,
@@ -69,11 +75,11 @@ def build_seed_sql(df: pd.DataFrame) -> str:
         "    region_id TEXT NOT NULL,\n"
         "    year INTEGER NOT NULL,\n"
         "    region_name TEXT,\n"
-        "    mean_c DOUBLE PRECISION NOT NULL,\n"
+        "    mean_c DOUBLE PRECISION,\n"       # NULL = honest zero-coverage year
         "    built_mean_c DOUBLE PRECISION,\n"
         "    green_mean_c DOUBLE PRECISION,\n"
-        "    anomaly_c DOUBLE PRECISION NOT NULL,\n"
-        "    warming_rate_c_per_yr DOUBLE PRECISION NOT NULL,\n"
+        "    anomaly_c DOUBLE PRECISION,\n"    # NULL when mean_c is NULL
+        "    warming_rate_c_per_yr DOUBLE PRECISION,\n"  # NULL if <2 finite years
         "    PRIMARY KEY (region_id, year)\n"
         ");\n\n"
     )
