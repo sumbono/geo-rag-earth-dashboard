@@ -77,3 +77,18 @@ def test_clip_regions_bounds_stay_inside_window():
     assert w >= -1 and s >= -1 and e <= 11 and n <= 11  # inside ±1px rounding
     # the far-away region contributes nothing (positions exclude it)
     assert 1 not in positions
+
+
+def test_clip_regions_empty_window_returns_nothing():
+    """A window over sea/neighbourhood (no KSA governorate) must yield an
+    empty subset — compute_tile_year skips zonal there (rasterstats raises
+    on zero features; the production crash this guards)."""
+    from land_pipeline.accumulate import _clip_regions_for_window
+    from rasterio.transform import from_origin
+    from shapely.geometry import box as sbox
+
+    regions = gpd.GeoDataFrame(
+        {"region_id": ["a"]}, geometry=[sbox(1, 1, 5, 5)], crs="EPSG:3857")
+    sub, positions = _clip_regions_for_window(
+        regions, from_origin(500, 510, 1, 1), 10, 10)
+    assert len(sub) == 0 and positions == []

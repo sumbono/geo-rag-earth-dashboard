@@ -635,21 +635,25 @@ def compute_tile_year(cfg: PipelineConfig, scenes: list[dict],
 
         sub_regions, sub_pos = _clip_regions_for_window(
             regions_crs, t_core, r1 - r0, W)
-        passes = [
-            _zonal_pass(sub_regions, lst_core, valid_core, t_core),
-            _zonal_pass(sub_regions, lst_core,
-                        valid_core & built_core, t_core),
-            _zonal_pass(sub_regions, lst_core,
-                        valid_core & green_core, t_core),
-            _zonal_pass(sub_regions, ndvi_core, valid_core, t_core),
-        ]
-        # scatter back to original region order (excluded regions keep zeros
-        # — they have no pixels in this window, same as rasterstats gave)
-        for pos, orig in enumerate(sub_pos):
-            for p_i in range(len(passes)):
-                s_v, c_v = passes[p_i][pos]
-                sums[orig, 2 * p_i] += s_v
-                sums[orig, 2 * p_i + 1] += c_v
+        if sub_pos:
+            # strips over sea/neighbouring-country parts of the AOI bbox
+            # intersect NO KSA governorate — empty subset contributes
+            # nothing (rasterstats raises on zero features)
+            passes = [
+                _zonal_pass(sub_regions, lst_core, valid_core, t_core),
+                _zonal_pass(sub_regions, lst_core,
+                            valid_core & built_core, t_core),
+                _zonal_pass(sub_regions, lst_core,
+                            valid_core & green_core, t_core),
+                _zonal_pass(sub_regions, ndvi_core, valid_core, t_core),
+            ]
+            # scatter back to original region order (excluded regions keep
+            # zeros — no pixels in this window, same as rasterstats gave)
+            for pos, orig in enumerate(sub_pos):
+                for p_i in range(len(passes)):
+                    s_v, c_v = passes[p_i][pos]
+                    sums[orig, 2 * p_i] += s_v
+                    sums[orig, 2 * p_i + 1] += c_v
 
         _paint_display(display, grid, lst_ext,
                        transform @ Affine.translation(0, e0), crs)
