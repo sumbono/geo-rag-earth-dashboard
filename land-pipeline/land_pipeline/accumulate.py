@@ -169,7 +169,11 @@ def _scene_meta(cfg: PipelineConfig, item: dict) -> dict:
         grid_t = src.transform
         crs = src.crs
     aoi_t = win_transform(aoi_win, grid_t)
-    b = win_bounds(aoi_win, aoi_t)
+    # bounds must pair DATASET-space offsets with the DATASET transform —
+    # pairing aoi_win with the already-shifted aoi_t applied the window
+    # offset twice, corrupting bounds4326 for every edge scene (row_off>0)
+    # and making ref_win disjoint from aoi_win (the p167r037 WindowError)
+    b = win_bounds(aoi_win, grid_t)
     return {
         "item": item,
         "aoi_win": aoi_win,
