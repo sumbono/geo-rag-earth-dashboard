@@ -2,6 +2,7 @@ import geopandas as gpd
 import numpy as np
 import pandas as pd
 import pytest
+from conftest import TESTS_FIXTURES
 from land_pipeline.accumulate import _signed, qa_mask, run_accumulate, scale_st_dn
 
 
@@ -92,3 +93,43 @@ def test_clip_regions_empty_window_returns_nothing():
     sub, positions = _clip_regions_for_window(
         regions, from_origin(500, 510, 1, 1), 10, 10)
     assert len(sub) == 0 and positions == []
+
+
+def _fixture_item(tmp_path, red_href):
+    base = TESTS_FIXTURES
+    return {
+        "id": "TEST_CORRUPT", "platform": "landsat-8",
+        "datetime": "2022-06-30T05:00:00Z",
+        "assets": {
+            "qa_pixel": str(base / "scene_l8_qa_pixel.tif"),
+            "red": red_href,
+            "nir08": str(base / "scene_l8_nir08.tif"),
+            "lwir11": str(base / "scene_l8_lwir11.tif"),
+        },
+    }
+
+
+def test_scene_usable_rejects_non_tiff(tmp_path):
+    """Upstream mirror serves HTML payloads with TIFF headers for some
+    blobs (verified: LE07 162038 SR_B3) — the detector must exclude them."""
+    from land_pipeline.accumulate import _scene_usable
+    html = tmp_path / "not_a_tif.html"
+    html.write_text("<!DOCTYPE html><html></html>")
+    ok, err = _scene_usable(_fixture_item(tmp_path, str(html)))
+    assert not ok and err
+
+
+def test_scene_usable_accepts_fixture_scene(tmp_path):
+    from land_pipeline.accumulate import _scene_usable
+    ok, err = _scene_usable(_fixture_item(
+        tmp_path, str(TESTS_FIXTURES / "scene_l8_red.tif")))
+    assert ok, err
+
+
+def test_compute_raises_when_all_scenes_corrupt(ksa_cfg_tiny, tmp_path):
+    from land_pipeline.accumulate import compute_tile_year
+    html = tmp_path / "x.html"
+    html.write_text("<html></html>")
+    corrupt = _fixture_item(tmp_path, str(html))
+    with pytest.raises(RuntimeError, match="no usable scenes"):
+        compute_tile_year(ksa_cfg_tiny, [corrupt], {})

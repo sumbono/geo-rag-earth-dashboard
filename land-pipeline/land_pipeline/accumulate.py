@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import time
 import traceback
 import warnings
@@ -173,6 +174,26 @@ def _aoi_window(src: rasterio.DatasetReader, aoi_wgs84: tuple) -> Window:
     win = win.round_offsets(op="floor").round_lengths(op="ceil")
     full = Window(0, 0, src.width, src.height)
     return win.intersection(full)
+
+
+def _scene_usable(item: dict) -> tuple[bool, str]:
+    """Validate that every band file this pipeline reads is actually openable.
+
+    Upstream (USGS→Azure mirror) serves SOME blobs as HTML error pages
+    wearing TIFF headers — e.g. LE07_L2SP_162038_20220806 SR_B3, verified
+    2026-12-13: 206 + image/tiff metadata + `<!DOCTYPE html>` payload.
+    GDAL rightly rejects them; we drop the scene instead of failing the
+    tile (median over fewer valid scenes is honest; zero scenes is loud).
+    """
+    assets = item["assets"]
+    keys = ["qa_pixel", "red", "nir08", thermal_key(item["platform"])]
+    for key in keys:
+        try:
+            with _open(assets[key]):
+                pass  # header read is enough to detect non-TIFF payloads
+        except Exception as exc:  # noqa: BLE001 — any open failure = unusable
+            return False, f"{key}: {exc}"
+    return True, ""
 
 
 def _scene_meta(cfg: PipelineConfig, item: dict) -> dict:
@@ -526,6 +547,21 @@ def compute_tile_year(cfg: PipelineConfig, scenes: list[dict],
     Returns the partial-npz contract: sums (regions×8), sparse display
     patch, region_ids, and per_platform_means (calibrate-only).
     """
+    # drop scenes whose band files are corrupt upstream (see _scene_usable)
+    usable: list[dict] = []
+    for item in scenes:
+        ok, why = _scene_usable(item)
+        if ok:
+            usable.append(item)
+        else:
+            print(f"land_pipeline: dropping corrupt scene {item['id']} — {why}",
+                  file=sys.stderr, flush=True)
+    if not usable:
+        raise RuntimeError(
+            f"no usable scenes for tile-year (all corrupt upstream): "
+            f"{[s['id'] for s in scenes]}")
+    scenes = usable
+
     metas = [_scene_meta(cfg, item) for item in scenes]
     ref_meta = metas[0]
 
