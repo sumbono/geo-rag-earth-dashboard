@@ -17,6 +17,7 @@ live under out/.
 from __future__ import annotations
 
 import json
+import os
 import time
 import traceback
 import warnings
@@ -119,23 +120,35 @@ def _signed(href: str) -> str:
     return href
 
 
+# GDAL /vsicurl resilience — set before any dataset open (driver config is
+# read lazily). Without READDIR_ON_OPEN, GDAL probes for sidecars over HTTP
+# and Azure's error pages confused the format detector ("not recognized as
+# being in a supported file format" under 7-worker throttling); HTTP retries
+# at the driver level absorb transient 429/503 from the hammering.
+os.environ.setdefault("GDAL_DISABLE_READDIR_ON_OPEN", "EMPTY_DIR")
+os.environ.setdefault("GDAL_HTTP_TIMEOUT", "60")
+os.environ.setdefault("GDAL_HTTP_MAX_RETRY", "5")
+os.environ.setdefault("GDAL_HTTP_RETRY_DELAY", "3")
+
+
 def _open(href: str):
     """rasterio.open with the URL in the error and cloud-friendly retries.
 
-    Real-run preflight hit Azure HTTP 409 on first contact; each retry
-    re-signs (fresh SAS) with backoff. Local fixture paths pass through
-    after one attempt.
+    Real runs hit Azure 409/throttle/format-poisoned responses; each retry
+    re-signs (fresh SAS) with exponential-ish backoff (6 attempts, ~50s —
+    Azure throttles under our parallel load for longer than3 quick tries).
+    Local fixture paths pass through after one attempt.
     """
     last: Exception | None = None
-    for attempt in range(3):
+    for attempt in range(6):
         try:
             return rasterio.open(_signed(href))
         except Exception as exc:  # noqa: BLE001 - retried then re-raised loud
             last = exc
-            if attempt < 2:
-                time.sleep(2 * (attempt + 1))
+            if attempt < 5:
+                time.sleep(min(2 ** attempt, 20))
     raise RuntimeError(
-        f"failed to open after 3 attempts: {href} | last error: {last!r}"
+        f"failed to open after 6 attempts: {href} | last error: {last!r}"
     ) from last
 
 
