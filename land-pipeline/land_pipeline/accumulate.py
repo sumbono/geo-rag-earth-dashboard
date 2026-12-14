@@ -342,6 +342,31 @@ def _built_on_grid(cfg: PipelineConfig, shape: tuple[int, int], transform,
     return dst
 
 
+def _clip_regions_for_window(regions: gpd.GeoDataFrame, transform,
+                             height: int, width: int
+                             ) -> tuple[gpd.GeoDataFrame, list[int]]:
+    """Subset + CLIP regions to a pixel window, keeping original positions.
+
+    rasterstats' boundless_array allocates each feature's FULL pixel-window
+    bounds unclipped — a governorate whose bbox spans most of KSA in the
+    tile's grid meant a ~9.5GB allocation per feature (the repeated spike
+    that OOM-killed pool workers; faulthandler caught it in
+    rasterstats/io.py:299). Intersecting geometries with the window first
+    rasterizes to the identical pixels (full-geom ∩ window == clipped-geom
+    on the window grid) while keeping every allocation ≤ window size.
+    """
+    from shapely.geometry import box
+
+    bounds = win_bounds(Window(0, 0, width, height), transform)
+    clip_box = box(*bounds)
+    inter = regions.geometry.intersection(clip_box)  # vectorized (shapely 2)
+    keep = ~inter.is_empty
+    sub = regions.loc[keep].copy()
+    sub.geometry = inter[keep]
+    positions = [int(i) for i in np.flatnonzero(keep.to_numpy())]
+    return sub, positions
+
+
 def _zonal_pass(regions: gpd.GeoDataFrame, values: np.ndarray,
                 valid: np.ndarray, transform) -> list[tuple[float, int]]:
     # float64: f32 strip sums carry ~1e-8 relative rounding noise that
@@ -608,19 +633,23 @@ def compute_tile_year(cfg: PipelineConfig, scenes: list[dict],
                                     core_b4326)
         built_core = np.isfinite(built_core) & (built_core >= cfg.built_threshold)
 
+        sub_regions, sub_pos = _clip_regions_for_window(
+            regions_crs, t_core, r1 - r0, W)
         passes = [
-            _zonal_pass(regions_crs, lst_core, valid_core, t_core),
-            _zonal_pass(regions_crs, lst_core,
+            _zonal_pass(sub_regions, lst_core, valid_core, t_core),
+            _zonal_pass(sub_regions, lst_core,
                         valid_core & built_core, t_core),
-            _zonal_pass(regions_crs, lst_core,
+            _zonal_pass(sub_regions, lst_core,
                         valid_core & green_core, t_core),
-            _zonal_pass(regions_crs, ndvi_core, valid_core, t_core),
+            _zonal_pass(sub_regions, ndvi_core, valid_core, t_core),
         ]
-        for i in range(len(region_ids)):
+        # scatter back to original region order (excluded regions keep zeros
+        # — they have no pixels in this window, same as rasterstats gave)
+        for pos, orig in enumerate(sub_pos):
             for p_i in range(len(passes)):
-                s_v, c_v = passes[p_i][i]
-                sums[i, 2 * p_i] += s_v
-                sums[i, 2 * p_i + 1] += c_v
+                s_v, c_v = passes[p_i][pos]
+                sums[orig, 2 * p_i] += s_v
+                sums[orig, 2 * p_i + 1] += c_v
 
         _paint_display(display, grid, lst_ext,
                        transform @ Affine.translation(0, e0), crs)

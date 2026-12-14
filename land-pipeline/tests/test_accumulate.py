@@ -1,3 +1,4 @@
+import geopandas as gpd
 import numpy as np
 import pandas as pd
 import pytest
@@ -49,3 +50,30 @@ def test_signed_delegates_all_http_urls(monkeypatch):
     assert calls == [azure]                     # sign() WAS invoked
     assert out == azure + "?sig=fake"           # signed result used
     assert _signed("tests/fixtures/x.tif") == "tests/fixtures/x.tif"  # local
+
+
+def test_clip_regions_bounds_stay_inside_window():
+    """The memory-cap invariant: clipped geometry bounds must stay inside
+    the pixel window — that is what stops rasterstats' boundless_array
+    from allocating feature-bbox-sized (multi-GB) arrays per region."""
+    from land_pipeline.accumulate import _clip_regions_for_window
+    from rasterio.transform import from_origin
+    from shapely.geometry import box as sbox
+
+    regions = gpd.GeoDataFrame(
+        {"region_id": ["inside", "far_away", "partial"]},
+        geometry=[
+            sbox(1, 1, 5, 5),            # fully inside the 10x10 window
+            sbox(1000, 1000, 2000, 2000),  # nowhere near it
+            sbox(8, 8, 50, 50),           # straddles the window edge
+        ],
+        crs="EPSG:3857",
+    )
+    transform = from_origin(0, 10, 1, 1)  # 10x10 window covering [0,10]²
+    sub, positions = _clip_regions_for_window(regions, transform, 10, 10)
+    assert list(sub["region_id"]) == ["inside", "partial"]
+    assert positions == [0, 2]
+    w, s, e, n = sub.total_bounds
+    assert w >= -1 and s >= -1 and e <= 11 and n <= 11  # inside ±1px rounding
+    # the far-away region contributes nothing (positions exclude it)
+    assert 1 not in positions
