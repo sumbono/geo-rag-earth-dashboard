@@ -1,5 +1,4 @@
 import json
-from datetime import datetime
 
 import pytest
 from land_pipeline.config import PipelineConfig
@@ -49,7 +48,7 @@ def select_fixture(tmp_path):
         _item("L7_winter_c55", 2, 55.0),
     ]
     # expected JJA-first order by cloud among JJA months
-    jja = [i for i in items if datetime.strptime(i["datetime"], "%Y-%m-%dT%H:%M:%SZ").month in (6, 7, 8)]
+    jja = [i for i in items if int(i["datetime"][5:7]) in (6, 7, 8)]
     jja.sort(key=lambda i: i["cloud_cover"])
     assert [i["id"] for i in jja] == JJA_SCENE_IDS  # fixture self-check
     _write_manifest(tmp_path / "out", items)
