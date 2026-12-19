@@ -1,0 +1,91 @@
+"""CLI entry: python -m land_pipeline --stage ..."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from dataclasses import replace
+from pathlib import Path
+
+from land_pipeline.config import PipelineConfig, load_config
+
+STAGES = ("discover", "select", "accumulate", "zonal", "frames", "package", "all")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="land_pipeline",
+        description="Offline KSA land-surface-temperature pipeline (2002-2026).",
+    )
+    parser.add_argument(
+        "--stage",
+        required=True,
+        choices=STAGES,
+        help="pipeline stage to run (or 'all' in order)",
+    )
+    parser.add_argument("--config", default="config/ksa-default.json",
+                        help="path to JSON config (default: config/ksa-default.json)")
+    parser.add_argument("--years", default=None, metavar="A:B",
+                        help="override year range, e.g. 2002:2026")
+    parser.add_argument("--out", default=None, metavar="DIR",
+                        help="override out_dir")
+    return parser
+
+
+def config_from_args(args: argparse.Namespace) -> PipelineConfig:
+    cfg = load_config(Path(args.config))
+    if args.years:
+        start, _, end = args.years.partition(":")
+        cfg = replace(cfg, years=tuple(range(int(start), int(end) + 1)))
+    if args.out:
+        cfg = replace(cfg, out_dir=Path(args.out))
+    return cfg
+
+
+def main(argv: list[str] | None = None) -> int:
+    # argparse exits 2 on an unknown --stage (choices enforcement) and 0 on --help.
+    args = build_parser().parse_args(argv)
+    cfg = config_from_args(args)
+
+    if args.stage in ("discover", "all"):
+        from land_pipeline.discover import run_discover
+
+        out = run_discover(cfg)
+        print(f"discover: wrote {out}")
+
+    if args.stage in ("select", "all"):
+        from land_pipeline.select import run_select
+
+        out = run_select(cfg)
+        print(f"select: wrote {out}")
+
+    if args.stage in ("accumulate", "all"):
+        from land_pipeline.accumulate import run_accumulate
+
+        out = run_accumulate(cfg)
+        print(f"accumulate: wrote {out}")
+
+    if args.stage in ("zonal", "all"):
+        from land_pipeline.zonal import run_zonal
+
+        out = run_zonal(cfg)
+        print(f"zonal: wrote {out}")
+
+    if args.stage in ("frames", "all"):
+        from land_pipeline.frames import run_frames
+
+        paths = run_frames(cfg)
+        print(f"frames: wrote {len(paths)} frames")
+
+    if args.stage in ("package", "all"):
+        from land_pipeline.package import run_package
+
+        out = run_package(cfg)
+        print(f"package: wrote {out}")
+
+    # Every stage in STAGES is wired as of Task 7.
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

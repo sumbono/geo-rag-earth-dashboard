@@ -1,0 +1,21 @@
+# land-pipeline runtime + dev (single file, etl-style — no requirements-dev)
+pystac-client>=0.9
+planetary-computer
+odc-stac
+xarray
+dask
+rioxarray
+rasterio
+numpy
+geopandas
+shapely
+rasterstats
+matplotlib
+imageio
+imageio-ffmpeg
+Pillow
+requests
+# dev
+pytest
+responses
+psycopg[binary]

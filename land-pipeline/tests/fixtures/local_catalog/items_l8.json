@@ -1,0 +1,136 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "stac_version": "1.0.0",
+   "stac_extensions": [],
+   "id": "LC08_L2SP_165043_20200926_02_T1",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       46.7842203,
+       25.5961334
+      ],
+      [
+       48.5867371,
+       25.2321034
+      ],
+      [
+       48.1537355,
+       23.5015008
+      ],
+      [
+       46.3770529,
+       23.8662905
+      ],
+      [
+       46.7842203,
+       25.5961334
+      ]
+     ]
+    ]
+   },
+   "bbox": [
+    46.67314765594404,
+    24.679923662633303,
+    46.82692832474209,
+    24.820354370579604
+   ],
+   "properties": {
+    "datetime": "2020-09-26T07:17:46.130893Z",
+    "platform": "landsat-8",
+    "eo:cloud_cover": 0.0,
+    "landsat:wrs_path": "165",
+    "landsat:wrs_row": "043"
+   },
+   "links": [],
+   "assets": {
+    "red": {
+     "href": "tests/fixtures/scene_l8_red.tif",
+     "type": "image/tiff; application=geotiff"
+    },
+    "nir08": {
+     "href": "tests/fixtures/scene_l8_nir08.tif",
+     "type": "image/tiff; application=geotiff"
+    },
+    "lwir11": {
+     "href": "tests/fixtures/scene_l8_lwir11.tif",
+     "type": "image/tiff; application=geotiff"
+    },
+    "qa_pixel": {
+     "href": "tests/fixtures/scene_l8_qa_pixel.tif",
+     "type": "image/tiff; application=geotiff"
+    }
+   }
+  },
+  {
+   "type": "Feature",
+   "stac_version": "1.0.0",
+   "stac_extensions": [],
+   "id": "LC08_L2SP_165043_20210913_02_T1",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       46.7928798,
+       25.5960275
+      ],
+      [
+       46.3855952,
+       23.8662139
+      ],
+      [
+       48.1622437,
+       23.5013281
+      ],
+      [
+       48.5953739,
+       25.2324344
+      ],
+      [
+       46.7928798,
+       25.5960275
+      ]
+     ]
+    ]
+   },
+   "bbox": [
+    46.67314765594404,
+    24.679923662633303,
+    46.82692832474209,
+    24.820354370579604
+   ],
+   "properties": {
+    "datetime": "2021-09-13T07:17:45.072933Z",
+    "platform": "landsat-8",
+    "eo:cloud_cover": 0.0,
+    "landsat:wrs_path": "165",
+    "landsat:wrs_row": "043"
+   },
+   "links": [],
+   "assets": {
+    "red": {
+     "href": "tests/fixtures/scene_l8b_red.tif",
+     "type": "image/tiff; application=geotiff"
+    },
+    "nir08": {
+     "href": "tests/fixtures/scene_l8b_nir08.tif",
+     "type": "image/tiff; application=geotiff"
+    },
+    "lwir11": {
+     "href": "tests/fixtures/scene_l8b_lwir11.tif",
+     "type": "image/tiff; application=geotiff"
+    },
+    "qa_pixel": {
+     "href": "tests/fixtures/scene_l8b_qa_pixel.tif",
+     "type": "image/tiff; application=geotiff"
+    }
+   }
+  }
+ ],
+ "links": []
+}
