@@ -88,6 +88,7 @@ def test_openapi_analysis_paths_exact(create_client):
     paths = create_client.get("/openapi.json").json()["paths"]
     analysis_paths = sorted(p for p in paths if p.startswith("/analysis/"))
     assert analysis_paths == [
+        "/analysis/frames",
         "/analysis/meta",
         "/analysis/ranking",
         "/analysis/regions",
@@ -188,3 +189,37 @@ def test_ranking_missing_params_422(create_client, analysis_seeded):
         ).status_code
         == 422
     )
+
+
+# ── Task 5: frames endpoint ─────────────────────────────────────────────────
+
+
+def test_frames_from_manifest_with_api_prefixed_urls(create_client):
+    r = create_client.get("/analysis/frames")
+    assert r.status_code == 200
+    data = r.json()
+    manifest = json.loads((FIXTURES / "manifest.json").read_text())
+    frames = data["frames"]
+    assert len(frames) == 25
+    assert [f["year"] for f in frames] == manifest["years"], "years from manifest"
+    for f in frames:
+        assert set(f) == {"year", "url"}
+        # Finding 1: only /api/* is proxied — clients use these verbatim
+        assert f["url"] == f"/api/analysis-assets/frames/frame_{f['year']}.webp"
+    assert data["animation_url"] == (
+        "/api/analysis-assets/animation/land_analysis_ksa.mp4"
+    )
+    # frame_bounds deliberately NOT here — single source of truth is /meta
+    assert "frame_bounds" not in data
+
+
+def test_frames_404_without_fixtures(create_client, tmp_path):
+    settings = create_client.app.state.settings
+    original = settings.analysis_dir
+    settings.analysis_dir = str(tmp_path)
+    try:
+        r = create_client.get("/analysis/frames")
+    finally:
+        settings.analysis_dir = original
+    assert r.status_code == 404
+    assert r.json()["detail"] == "analysis fixtures not installed"

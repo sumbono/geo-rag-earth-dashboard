@@ -7,6 +7,7 @@ is precomputed and public, and the map image source + <video> fetch these
 cookie-free through the Next /api proxy.
 """
 
+import json
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -59,6 +60,33 @@ def get_regions(request: Request) -> Response:
     """The shipped regions.geojson FeatureCollection, verbatim."""
     path = _require(_fixture(request, "regions.geojson"))
     return Response(content=path.read_bytes(), media_type="application/geo+json")
+
+
+@router.get("/frames")
+def get_frames(request: Request) -> dict:
+    """Frame + animation URLs for the map overlay and the <video> player.
+
+    Years come from the shipped manifest (never hardcoded). URLs carry the
+    /api prefix because only /api/* is proxied by the Next middleware
+    (Finding 1) — clients use them verbatim, no path building anywhere.
+    frame_bounds is deliberately NOT repeated here: /meta stays the single
+    source of truth. Any referenced file missing → honest 404.
+    """
+    manifest = json.loads(_require(_fixture(request, "manifest.json")).read_text())
+    base = Path(request.app.state.settings.analysis_dir)
+    frames = []
+    for year in manifest["years"]:
+        rel = f"frames/frame_{year}.webp"
+        if not (base / rel).is_file():
+            raise HTTPException(status_code=404, detail=_MISSING)
+        frames.append({"year": year, "url": f"/api/analysis-assets/{rel}"})
+    animation_rel = "animation/land_analysis_ksa.mp4"
+    if not (base / animation_rel).is_file():
+        raise HTTPException(status_code=404, detail=_MISSING)
+    return {
+        "frames": frames,
+        "animation_url": f"/api/analysis-assets/{animation_rel}",
+    }
 
 
 @router.get("/series")
