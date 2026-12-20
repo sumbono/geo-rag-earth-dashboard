@@ -223,3 +223,26 @@ def test_frames_404_without_fixtures(create_client, tmp_path):
         settings.analysis_dir = original
     assert r.status_code == 404
     assert r.json()["detail"] == "analysis fixtures not installed"
+
+
+# ── Task 12 final-review fix pass: plan-mandated per-route rate limit ───────
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/analysis/meta",
+        "/analysis/regions",
+        "/analysis/ranking?year=2026&metric=mean_c",
+        "/analysis/series?region_id=3984122B90940708913135",
+        "/analysis/frames",
+    ],
+)
+def test_analysis_endpoints_rate_limited(limited_client, analysis_seeded, path):
+    """Plan Global Constraint: 300/min per analysis endpoint — the backstop
+    under the client's scrubber-debounce contract (every other data router
+    attaches @limiter.limit; this one must too)."""
+    for i in range(300):
+        r = limited_client.get(path)
+        assert r.status_code == 200, f"{path} -> {r.status_code} at request {i + 1}"
+    assert limited_client.get(path).status_code == 429, f"{path} not limited at 301"

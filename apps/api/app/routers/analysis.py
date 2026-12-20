@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.models import AnalysisRegionYear
+from app.rate_limit import limiter
 
 router = APIRouter(prefix="/analysis", tags=["analysis"])
 
@@ -49,6 +50,7 @@ def _require(path: Path) -> Path:
 
 
 @router.get("/meta")
+@limiter.limit("300/minute")  # plan Global Constraint: generous per-endpoint backstop
 def get_meta(request: Request) -> Response:
     """The shipped manifest.json, verbatim (honesty contract: every key)."""
     path = _require(_fixture(request, "manifest.json"))
@@ -56,6 +58,7 @@ def get_meta(request: Request) -> Response:
 
 
 @router.get("/regions")
+@limiter.limit("300/minute")
 def get_regions(request: Request) -> Response:
     """The shipped regions.geojson FeatureCollection, verbatim."""
     path = _require(_fixture(request, "regions.geojson"))
@@ -63,6 +66,7 @@ def get_regions(request: Request) -> Response:
 
 
 @router.get("/frames")
+@limiter.limit("300/minute")
 def get_frames(request: Request) -> dict:
     """Frame + animation URLs for the map overlay and the <video> player.
 
@@ -90,7 +94,9 @@ def get_frames(request: Request) -> dict:
 
 
 @router.get("/series")
+@limiter.limit("300/minute")
 def get_series(
+    request: Request,
     region_id: str = Query(...),
     session: Session = Depends(get_db),
 ) -> dict:
@@ -125,7 +131,9 @@ def get_series(
 
 
 @router.get("/ranking")
+@limiter.limit("300/minute")
 def get_ranking(
+    request: Request,
     year: int = Query(...),
     metric: str = Query(...),
     session: Session = Depends(get_db),
