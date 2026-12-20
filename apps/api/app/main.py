@@ -1,7 +1,9 @@
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.config import Settings
 from app.init_db import init_db
@@ -36,6 +38,16 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(search.router)
     app.include_router(telemetry.router)
     app.include_router(thumbs.router)
+
+    # Public static mount for committed land-analysis fixtures (Task 1).
+    # Clients reach it only as /api/analysis-assets/... — the Next middleware
+    # proxies /api/* and strips the prefix; bare /analysis-assets 404s at Next.
+    os.makedirs(settings.analysis_dir, exist_ok=True)
+    app.mount(
+        "/analysis-assets",
+        StaticFiles(directory=settings.analysis_dir),
+        name="analysis_assets",
+    )
     return app
 
 

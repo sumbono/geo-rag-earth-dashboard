@@ -22,9 +22,14 @@ services:
                   # so a fresh clone serves DetailPanel images without any host
                   # ETL run. Unset outside compose → handler falls back to
                   # Settings.thumbs_dir ("data/thumbs") for local dev.
-                  THUMBS_DIR=/fixtures/thumbs]
+                  THUMBS_DIR=/fixtures/thumbs,
+                  # Land-analysis fixtures (Plan 2 Task 1): same ro-mount
+                  # discipline as thumbs; unset → Settings default
+                  # ("../fixtures/land-analysis") for local dev.
+                  LAND_ANALYSIS_DIR=/fixtures/land-analysis]
     volumes:
       - ./fixtures/thumbs:/fixtures/thumbs:ro
+      - ./fixtures/land-analysis:/fixtures/land-analysis:ro
     depends_on: { db: { condition: service_healthy } }
   web:
     build: ./apps/web

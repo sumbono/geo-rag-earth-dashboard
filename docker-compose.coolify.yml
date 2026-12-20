@@ -49,9 +49,11 @@ services:
       RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
       PUBLIC_ORIGIN: https://geo.sumbono.dev
       THUMBS_DIR: /fixtures/thumbs
+      LAND_ANALYSIS_DIR: /fixtures/land-analysis
       HF_HOME: /hf-cache
     volumes:
       - ./fixtures/thumbs:/fixtures/thumbs:ro
+      - ./fixtures/land-analysis:/fixtures/land-analysis:ro
       - hf_cache:/hf-cache   # persist RemoteCLIP weights across restarts (R15 note)
     depends_on:
       db: { condition: service_healthy }
