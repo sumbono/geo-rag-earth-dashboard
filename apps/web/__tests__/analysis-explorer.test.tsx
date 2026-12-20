@@ -83,6 +83,16 @@ function stubFixtures() {
     if (path.endsWith("/analysis/meta")) return Promise.resolve(META);
     if (path.endsWith("/analysis/regions")) return Promise.resolve(REGIONS);
     if (path.endsWith("/analysis/frames")) return Promise.resolve(FRAMES);
+    if (path.includes("/analysis/ranking")) {
+      return Promise.resolve({ year: 2026, metric: "mean_c", rows: [] });
+    }
+    if (path.includes("/analysis/series")) {
+      return Promise.resolve({
+        region_id: "r1",
+        region_name: "Region One",
+        points: [],
+      });
+    }
     return Promise.reject(new Error(`unexpected fetch: ${path}`));
   });
 }

@@ -30,6 +30,8 @@ export interface AnalysisRegionProperties {
   region_name: string;
   mean_c?: number | null;
   warming_rate_c_per_yr?: number | null;
+  stats_year?: number;
+  null_years?: number;
   [key: string]: unknown;
 }
 
