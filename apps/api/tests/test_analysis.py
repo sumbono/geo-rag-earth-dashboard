@@ -1,4 +1,5 @@
-"""Task 3: file-backed /analysis/meta + /analysis/regions endpoints.
+"""Task 3+4: file-backed /analysis/meta + /analysis/regions, SQL-backed
+/analysis/series + /analysis/ranking.
 
 Honesty contract: meta serves the shipped manifest verbatim (parsed equality
 — every key, every value); regions serves the shipped FeatureCollection.
@@ -8,7 +9,34 @@ Missing fixtures degrade to 404 with an honest detail, never a 500.
 import json
 from pathlib import Path
 
+import pytest
+
 FIXTURES = Path(__file__).resolve().parents[3] / "fixtures" / "land-analysis"
+AR_RAYTH = "3984122B90940708913135"  # shipped regions.geojson id, 25 points
+FIVE_METRICS = (
+    "mean_c",
+    "anomaly_c",
+    "warming_rate_c_per_yr",
+    "built_mean_c",
+    "green_mean_c",
+)
+
+
+@pytest.fixture(scope="session")
+def analysis_seeded():
+    """Apply the shipped seed.sql to the suite DB (geo_test) once per session.
+
+    Same dedicated-DB discipline as the rest of the suite: never `geo`,
+    never prod. The seed is idempotent (ON CONFLICT), so re-seeding an
+    analysis_region_year left behind by a previous run is a no-op.
+    """
+    import psycopg
+    from app.config import Settings
+
+    dsn = Settings().database_url.replace("+psycopg", "")
+    with psycopg.connect(dsn, autocommit=True) as conn:
+        conn.execute((FIXTURES / "seed.sql").read_text())
+    yield
 
 
 def test_meta_verbatim_with_honesty_fields(create_client):
@@ -51,8 +79,112 @@ def test_missing_fixtures_404_not_500(create_client, tmp_path):
     assert regions.json()["detail"] == "analysis fixtures not installed"
 
 
-def test_openapi_gains_exactly_two_analysis_paths(create_client):
+def test_openapi_analysis_paths_exact(create_client):
+    """12-path baseline + exactly the /analysis endpoints this plan adds.
+
+    The expected set grows one entry per router task (T3: meta+regions,
+    T4: series+ranking, T5: frames → 17, matching check-live's gate).
+    """
     paths = create_client.get("/openapi.json").json()["paths"]
-    assert len(paths) == 14, f"expected 12 baseline + 2 analysis, got {len(paths)}"
-    assert "/analysis/meta" in paths
-    assert "/analysis/regions" in paths
+    analysis_paths = sorted(p for p in paths if p.startswith("/analysis/"))
+    assert analysis_paths == [
+        "/analysis/meta",
+        "/analysis/ranking",
+        "/analysis/regions",
+        "/analysis/series",
+    ]
+    assert len(paths) == 12 + len(analysis_paths)
+
+
+# ── Task 4: series + ranking (SQL) ──────────────────────────────────────────
+
+
+def test_series_ar_rayth_25_points_one_null_2012(create_client, analysis_seeded):
+    r = create_client.get("/analysis/series", params={"region_id": AR_RAYTH})
+    assert r.status_code == 200
+    data = r.json()
+    assert data["region_id"] == AR_RAYTH
+    assert data["region_name"] == "Ar Rayth"
+    points = data["points"]
+    assert len(points) == 25
+    years = [p["year"] for p in points]
+    assert years == sorted(years), "points must be ordered by year"
+    assert years == list(range(2002, 2027))
+    assert set(points[0]) == {"year", "mean_c", "anomaly_c", "warming_rate_c_per_yr"}
+    nulls = [p for p in points if p["mean_c"] is None]
+    assert len(nulls) == 1, f"Ar Rayth must have exactly one null mean_c, got {len(nulls)}"
+    assert nulls[0]["year"] == 2012
+
+
+def test_series_unknown_region_404(create_client, analysis_seeded):
+    r = create_client.get("/analysis/series", params={"region_id": "no-such-region"})
+    assert r.status_code == 404
+
+
+def test_series_missing_param_422(create_client, analysis_seeded):
+    assert create_client.get("/analysis/series").status_code == 422
+
+
+def test_ranking_mean_c_desc_nulls_last(create_client, analysis_seeded):
+    r = create_client.get(
+        "/analysis/ranking", params={"year": 2026, "metric": "mean_c"}
+    )
+    assert r.status_code == 200
+    data = r.json()
+    assert data["year"] == 2026
+    assert data["metric"] == "mean_c"
+    rows = data["rows"]
+    assert len(rows) == 147
+    assert set(rows[0]) == {"region_id", "region_name", "value"}
+    values = [row["value"] for row in rows]
+    non_null = [v for v in values if v is not None]
+    assert non_null == sorted(non_null, reverse=True), "values must be DESC"
+    if None in values:
+        first_null = values.index(None)
+        assert all(v is None for v in values[first_null:]), "NULLs must be last"
+
+
+def test_ranking_accepts_all_five_allowlisted_metrics(create_client, analysis_seeded):
+    for metric in FIVE_METRICS:
+        r = create_client.get(
+            "/analysis/ranking", params={"year": 2010, "metric": metric}
+        )
+        assert r.status_code == 200, f"{metric}: {r.status_code} {r.text}"
+        body = r.json()
+        assert body["metric"] == metric
+        assert len(body["rows"]) == 147
+
+
+def test_ranking_year_out_of_range_400(create_client, analysis_seeded):
+    for year in (2001, 2027, 1999):
+        r = create_client.get(
+            "/analysis/ranking", params={"year": year, "metric": "mean_c"}
+        )
+        assert r.status_code == 400, f"year {year} must be 400"
+
+
+def test_ranking_unknown_metric_400_blocks_injection(create_client, analysis_seeded):
+    for bad in ("temperature", "1;DROP TABLE analysis_region_year", "mean_c; --", ""):
+        r = create_client.get(
+            "/analysis/ranking", params={"year": 2026, "metric": bad}
+        )
+        assert r.status_code == 400, f"metric {bad!r} must be 400"
+    # the injection attempt must not have damaged the table
+    ok = create_client.get(
+        "/analysis/ranking", params={"year": 2026, "metric": "mean_c"}
+    )
+    assert ok.status_code == 200 and len(ok.json()["rows"]) == 147
+
+
+def test_ranking_missing_params_422(create_client, analysis_seeded):
+    assert create_client.get("/analysis/ranking").status_code == 422
+    assert (
+        create_client.get("/analysis/ranking", params={"year": 2026}).status_code
+        == 422
+    )
+    assert (
+        create_client.get(
+            "/analysis/ranking", params={"metric": "mean_c"}
+        ).status_code
+        == 422
+    )
