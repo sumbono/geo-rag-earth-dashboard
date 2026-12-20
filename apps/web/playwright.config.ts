@@ -37,7 +37,10 @@ export default defineConfig({
     // Playwright cannot kill at teardown — so: detached up, then a
     // user-owned keep-alive process for Playwright to monitor and kill.
     // The containers are daemon-owned and stay up afterwards.
-    command: "sudo -n docker compose up -d --build && tail -f /dev/null",
+    // The e2e override remaps the db host port (5433) — this host already
+    // runs a native Postgres on 5432 (see docker-compose.e2e.yml).
+    command:
+      "sudo -n docker compose -f docker-compose.yml -f docker-compose.e2e.yml up -d --build && tail -f /dev/null",
     cwd: "../..",
     url: "http://localhost:3000",
     reuseExistingServer: true,

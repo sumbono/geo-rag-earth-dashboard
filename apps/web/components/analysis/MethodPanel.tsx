@@ -43,7 +43,7 @@ export default function MethodPanel({ meta }: MethodPanelProps) {
           <dd style={styles.dd}>{meta.not_used}</dd>
         </div>
         <div style={styles.pair}>
-          <dt style={styles.dt}>Attribution</dt>
+          <dt style={styles.dt}>Data &amp; sources</dt>
           <dd style={styles.dd}>{meta.attribution}</dd>
         </div>
       </dl>

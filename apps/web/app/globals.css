@@ -125,6 +125,61 @@ h3 {
   margin-top: var(--space-lg);
 }
 
+/* --- two doors (design.md amendment 2026-12-20) — equal product cards,
+       one solid accent CTA each; proof asset sits beside the copy --- */
+.doors {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-xl);
+  max-width: var(--landing-max);
+  margin: var(--space-2xl) auto 0;
+  padding: 0 var(--space-md);
+}
+
+@media (min-width: 900px) {
+  .doors {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.door {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  padding: var(--space-lg);
+  background: var(--color-paper-2);
+  border: var(--rule);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-lift);
+}
+
+.door__title {
+  margin: 0 0 var(--space-xs);
+  font-size: var(--text-lg);
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+.door__body {
+  margin: 0;
+  color: var(--color-ink-2);
+  font-size: var(--text-md);
+}
+
+.door__actions {
+  display: flex;
+  gap: var(--space-xs);
+  margin-top: auto;
+}
+
+.door .demo-card {
+  box-shadow: none;
+}
+
+.door__proof {
+  margin: 0;
+}
+
 /* --- demo access card (public sandbox credentials — hero proof, right column) --- */
 .demo-card {
   display: block;
