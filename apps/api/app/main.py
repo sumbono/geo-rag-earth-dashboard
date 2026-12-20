@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from app.config import Settings
 from app.init_db import init_db
 from app.rate_limit import install_rate_limit
-from app.routers import auth, health, search, telemetry, thumbs
+from app.routers import analysis, auth, health, search, telemetry, thumbs
 
 MAX_BODY_BYTES = 65536  # 64 KB global request-body cap
 
@@ -38,6 +38,7 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(search.router)
     app.include_router(telemetry.router)
     app.include_router(thumbs.router)
+    app.include_router(analysis.router)
 
     # Public static mount for committed land-analysis fixtures (Task 1).
     # Clients reach it only as /api/analysis-assets/... — the Next middleware
