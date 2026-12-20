@@ -11,6 +11,8 @@ import {
 } from "../../lib/analysis";
 import { parseUrlState, replaceUrlState } from "../../lib/urlState";
 import AnalysisMap from "./AnalysisMap";
+import AnimationPlayer from "./AnimationPlayer";
+import MethodPanel from "./MethodPanel";
 import RankingsPanel from "./RankingsPanel";
 import RegionDetail from "./RegionDetail";
 import SeriesChart from "./SeriesChart";
@@ -144,6 +146,8 @@ export default function AnalysisExplorer() {
         )}
         <SeriesChart regionId={selectedRegion} />
         <RegionDetail region={selectedProps} />
+        <MethodPanel meta={meta} />
+        <AnimationPlayer animationUrl={frames.animation_url ?? null} />
       </aside>
     </div>
   );
