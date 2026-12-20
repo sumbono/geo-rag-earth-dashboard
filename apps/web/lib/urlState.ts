@@ -14,6 +14,10 @@ export interface UrlState {
   q?: string | null;
   bbox?: [[number, number], [number, number]] | null;
   tile?: string | null;
+  // Analysis explorer (Plan 2 Task 7): `?year=2010&region=<id>` — optional
+  // and dropped when absent, so dashboard URLs round-trip byte-identically.
+  year?: number | null;
+  region?: string | null;
 }
 
 function finitePair(w: number, s: number, e: number, n: number): [[number, number], [number, number]] | null {
@@ -32,6 +36,10 @@ export function buildUrlState(state: UrlState): string {
     if ([w, s, e, n].every(Number.isFinite)) params.set("bbox", `${w},${s},${e},${n}`);
   }
   if (state.tile) params.set("tile", state.tile);
+  if (state.year != null && Number.isInteger(state.year)) {
+    params.set("year", String(state.year));
+  }
+  if (state.region) params.set("region", state.region);
   // URLSearchParams percent-encodes commas (%2C); decode them back so shared
   // links stay human-readable (`bbox=38,21,40,23` per the plan contract).
   // A comma is legal unencoded in a query value and round-trips identically
@@ -63,6 +71,15 @@ export function parseUrlState(search: string): UrlState {
 
   const tile = params.get("tile");
   if (tile) out.tile = tile;
+
+  const yearRaw = params.get("year");
+  if (yearRaw !== null) {
+    const year = Number(yearRaw);
+    if (Number.isInteger(year)) out.year = year;
+  }
+
+  const region = params.get("region");
+  if (region) out.region = region;
 
   return out;
 }
