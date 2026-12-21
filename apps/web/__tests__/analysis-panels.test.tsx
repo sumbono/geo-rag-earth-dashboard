@@ -161,3 +161,47 @@ describe("RegionDetail", () => {
     expect(screen.getByText(/0\.109/)).toBeInTheDocument();
   });
 });
+
+describe("SeriesChart honesty (deferred minors #3 and #4)", () => {
+  it("derives the aria-label year range from the data, never hardcoded", async () => {
+    const shortSeries = {
+      region_id: "r-short",
+      region_name: "Short Span",
+      points: [2010, 2011, 2012].map((year) => ({
+        year,
+        mean_c: 40,
+        anomaly_c: 0,
+        warming_rate_c_per_yr: 0.1,
+      })),
+    };
+    apiFetchMock.mockResolvedValue(shortSeries);
+    render(<SeriesChart regionId="r-short" />);
+    await waitFor(() => expect(apiFetchMock).toHaveBeenCalledTimes(1));
+    const img = screen.getByRole("img");
+    // hardcoded "2002 to 2026" would fail here — label must say 2010 to 2012
+    expect(img.getAttribute("aria-label")).toContain("2010 to 2012");
+    expect(img.getAttribute("aria-label")).not.toContain("2002");
+  });
+
+  it("renders an honest empty state when every year is null (no NaN chart)", async () => {
+    const allNull = {
+      region_id: "r-null",
+      region_name: "All Null",
+      points: [2002, 2003, 2004].map((year) => ({
+        year,
+        mean_c: null,
+        anomaly_c: null,
+        warming_rate_c_per_yr: null,
+      })),
+    };
+    apiFetchMock.mockResolvedValue(allNull);
+    const { container } = render(<SeriesChart regionId="r-null" />);
+    await waitFor(() => expect(apiFetchMock).toHaveBeenCalledTimes(1));
+    // no Infinity/NaN ever reaches the DOM
+    expect(container.innerHTML).not.toContain("NaN");
+    expect(container.innerHTML).not.toContain("Infinity");
+    // and the user gets an honest message instead of a broken chart
+    expect(await screen.findByText(/no data/i)).toBeInTheDocument();
+    expect(container.querySelector("polyline")).toBeNull();
+  });
+});

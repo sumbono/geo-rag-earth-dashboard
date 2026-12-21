@@ -68,6 +68,15 @@ export default function SeriesChart({ regionId }: SeriesChartProps) {
     const values = points
       .map((p) => p.mean_c)
       .filter((v): v is number => v != null);
+    const nullYears = points.filter((p) => p.mean_c == null).map((p) => p.year);
+
+    // Deferred minor #4: an all-null series must never reach the scale math
+    // (Math.min() of [] is Infinity → NaN coordinates). Honest empty state
+    // instead — unreachable with shipped data (max 1 null year/region).
+    if (values.length === 0) {
+      return { empty: true as const, nullYears, minYear, maxYear };
+    }
+
     const minV = Math.min(...values) - 1;
     const maxV = Math.max(...values) + 1;
     const x = (year: number) =>
@@ -89,9 +98,20 @@ export default function SeriesChart({ regionId }: SeriesChartProps) {
     }
     if (run.length > 1) segments.push(run.join(" "));
 
-    const nullYears = points.filter((p) => p.mean_c == null).map((p) => p.year);
     const last = [...points].reverse().find((p) => p.mean_c != null);
-    return { points, x, y, segments, nullYears, last, minV, maxV };
+    return {
+      empty: false as const,
+      points,
+      x,
+      y,
+      segments,
+      nullYears,
+      last,
+      minV,
+      maxV,
+      minYear,
+      maxYear,
+    };
   }, [series]);
 
   if (!regionId) {
@@ -108,6 +128,24 @@ export default function SeriesChart({ regionId }: SeriesChartProps) {
     return <p style={styles.muted}>Loading series…</p>;
   }
 
+  // Deferred minor #4: all years null → honest empty state (never a chart
+  // with NaN/Infinity geometry).
+  if (geom.empty) {
+    return (
+      <section aria-label="Series" style={styles.section}>
+        <h2 style={styles.h2}>Mean temperature · {series.region_name}</h2>
+        <p style={styles.muted}>
+          No data for this region — every year in the source composite is a
+          gap.
+        </p>
+        <p style={styles.annotation}>
+          {geom.nullYears.length} year{geom.nullYears.length > 1 ? "s" : ""}{" "}
+          missing data ({geom.nullYears.join(", ")}).
+        </p>
+      </section>
+    );
+  }
+
   const hovered = hoverYear != null ? series.points.find((p) => p.year === hoverYear) : null;
 
   return (
@@ -116,7 +154,7 @@ export default function SeriesChart({ regionId }: SeriesChartProps) {
       <svg
         viewBox={`0 0 ${W} ${H}`}
         role="img"
-        aria-label={`Mean temperature ${series.region_name} 2002 to 2026`}
+        aria-label={`Mean temperature ${series.region_name} ${geom.minYear} to ${geom.maxYear}`}
         style={styles.svg}
         onMouseMove={(e) => {
           const rect = (e.currentTarget as SVGSVGElement).getBoundingClientRect();

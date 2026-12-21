@@ -123,3 +123,18 @@ describe("AnalysisExplorer", () => {
     expect(screen.queryByRole("slider", { name: /year/i })).toBeNull();
   });
 });
+
+describe("nav chrome (deferred minor #2)", () => {
+  it("offers links back to the landing and the dashboard", async () => {
+    stubFixtures();
+    render(<AnalysisExplorer />);
+    const home = await screen.findByRole("link", {
+      name: /geo-rag earth dashboard/i,
+    });
+    expect(home).toHaveAttribute("href", "/");
+    const dash = screen.getByRole("link", { name: "Dashboard" });
+    expect(dash).toHaveAttribute("href", "/dashboard");
+    // current location is labelled, not linked
+    expect(screen.getByText("Land Analysis")).toBeInTheDocument();
+  });
+});

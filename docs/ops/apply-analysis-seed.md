@@ -35,6 +35,15 @@ the `pgdata` volume — production data is not recoverable from it. There is
 no scenario in these docs that calls for `-v`; seed problems are fixed by
 re-applying the seed (idempotent), never by recreating the volume.
 
+## Fresh volumes: skipping seeds
+
+On a **fresh** volume the initdb entrypoint applies `02-seed.sh` then
+`03-seed-analysis.sh`. Two independent switches (both loud on stderr):
+
+- `SEED_SKIP=1` — **umbrella**: skips ALL seeding (both scripts; the stack
+  boots unseeded).
+- `SEED_ANALYSIS_SKIP=1` — skips only the analysis seed (02 still applies).
+
 ## Idempotence
 
 The seed is `CREATE TABLE IF NOT EXISTS` + `INSERT ... ON CONFLICT

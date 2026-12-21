@@ -14,7 +14,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.config import Settings
 from app.db import get_db
+from app.deps import get_settings
 from app.models import AnalysisRegionYear
 from app.rate_limit import limiter
 
@@ -39,8 +41,10 @@ _METRICS = (
 )
 
 
-def _fixture(request: Request, name: str) -> Path:
-    return Path(request.app.state.settings.analysis_dir) / name
+def _fixture(settings: Settings, name: str) -> Path:
+    # Same access pattern as thumbs/auth (deferred minor #5): settings come
+    # through Depends(get_settings), which returns the live app.state.settings.
+    return Path(settings.analysis_dir) / name
 
 
 def _require(path: Path) -> Path:
@@ -51,23 +55,32 @@ def _require(path: Path) -> Path:
 
 @router.get("/meta")
 @limiter.limit("300/minute")  # plan Global Constraint: generous per-endpoint backstop
-def get_meta(request: Request) -> Response:
+def get_meta(
+    request: Request,
+    settings: Settings = Depends(get_settings),
+) -> Response:
     """The shipped manifest.json, verbatim (honesty contract: every key)."""
-    path = _require(_fixture(request, "manifest.json"))
+    path = _require(_fixture(settings, "manifest.json"))
     return Response(content=path.read_bytes(), media_type="application/json")
 
 
 @router.get("/regions")
 @limiter.limit("300/minute")
-def get_regions(request: Request) -> Response:
+def get_regions(
+    request: Request,
+    settings: Settings = Depends(get_settings),
+) -> Response:
     """The shipped regions.geojson FeatureCollection, verbatim."""
-    path = _require(_fixture(request, "regions.geojson"))
+    path = _require(_fixture(settings, "regions.geojson"))
     return Response(content=path.read_bytes(), media_type="application/geo+json")
 
 
 @router.get("/frames")
 @limiter.limit("300/minute")
-def get_frames(request: Request) -> dict:
+def get_frames(
+    request: Request,
+    settings: Settings = Depends(get_settings),
+) -> dict:
     """Frame + animation URLs for the map overlay and the <video> player.
 
     Years come from the shipped manifest (never hardcoded). URLs carry the
@@ -76,8 +89,8 @@ def get_frames(request: Request) -> dict:
     frame_bounds is deliberately NOT repeated here: /meta stays the single
     source of truth. Any referenced file missing → honest 404.
     """
-    manifest = json.loads(_require(_fixture(request, "manifest.json")).read_text())
-    base = Path(request.app.state.settings.analysis_dir)
+    manifest = json.loads(_require(_fixture(settings, "manifest.json")).read_text())
+    base = Path(settings.analysis_dir)
     frames = []
     for year in manifest["years"]:
         rel = f"frames/frame_{year}.webp"

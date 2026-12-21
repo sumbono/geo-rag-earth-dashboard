@@ -49,7 +49,9 @@ Three honest notes on the first run:
   afterwards).
 - `docker compose down` stops the stack; `docker compose down -v &&
   docker compose up -d` resets the database and re-restores the fixture
-  dump.
+  dump. This also wipes `analysis_region_year` — re-apply it per
+  [`docs/ops/apply-analysis-seed.md`](docs/ops/apply-analysis-seed.md), and
+  **never run `-v` on the machine hosting the live geo.sumbono.dev stack**.
 
 ## Demo credentials
 
@@ -138,7 +140,8 @@ Notes:
   them in the UI.
 - A regenerated dump is restored on the next **fresh** database volume —
   `docker compose down -v && docker compose up -d` re-seeds (this resets
-  demo data).
+  demo data). The land-analysis seed is separate from that dump: re-apply
+  it per [`docs/ops/apply-analysis-seed.md`](docs/ops/apply-analysis-seed.md).
 
 ## Security
 
