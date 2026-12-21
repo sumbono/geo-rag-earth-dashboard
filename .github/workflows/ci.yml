@@ -127,6 +127,12 @@ jobs:
       # pytest suite. Local verification ran BOTH encoders — see the task
       # report.
       ENCODER: fake
+      # The full spec suite logs in once per test (8 explicit logins) and
+      # /auth/token is 5/min — the limiter would 429 the tail of the run.
+      # Test stacks only: prod keeps RATE_LIMIT_ENABLED default-on via
+      # docker-compose.coolify.yml, and the limiter itself is unit-tested
+      # in apps/api (limited_client).
+      RATE_LIMIT_ENABLED: "false"
     steps:
       - uses: actions/checkout@v5
 

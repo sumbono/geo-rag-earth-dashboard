@@ -1,0 +1,15 @@
+# E2E port override (Plan 2 Task 10) — this host already runs a native
+# Postgres on 127.0.0.1:5432 (the suite's geo_test DB) and live stacks, so
+# publishing the e2e db on 5432 would collide (docker-proxy needs 0.0.0.0).
+# The e2e db is host-published on 5433 instead; in-network traffic is
+# unchanged (web/api still reach `db:5432`), and nothing host-side connects
+# to the e2e db — Playwright only talks to web :3000.
+#
+# Used by playwright.config.ts webServer (`-f docker-compose.e2e.yml`);
+# CI's e2e job picks it up through the same config and is unaffected (fresh
+# runner, no 5432 occupant). Plain `docker compose up` keeps its documented
+# behavior on machines without a host Postgres.
+services:
+  db:
+    ports: !override
+      - "5433:5432"

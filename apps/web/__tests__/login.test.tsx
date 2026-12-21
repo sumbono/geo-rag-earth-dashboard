@@ -109,3 +109,58 @@ describe("logout()", () => {
     expect(navigate).toHaveBeenCalledWith("/login");
   });
 });
+
+describe("login return-to (?next=)", () => {
+  const originalUrl = window.location.pathname + window.location.search;
+
+  afterEach(() => {
+    window.history.replaceState(null, "", originalUrl);
+  });
+
+  function gotoLogin(search: string) {
+    window.history.replaceState(null, "", `/login${search}`);
+  }
+
+  it("redirects to a same-site ?next= after successful auth", async () => {
+    gotoLogin("?next=/analysis");
+    stubFetch(200, { token_type: "bearer" });
+    render(<LoginPage />);
+    fillAndSubmit("demo", "demo-pass-123");
+    await waitFor(() =>
+      expect(routerMocks.push).toHaveBeenCalledWith("/analysis"),
+    );
+  });
+
+  it("rejects an off-site ?next= (open-redirect guard) → /dashboard", async () => {
+    gotoLogin("?next=https://evil.example");
+    stubFetch(200, { token_type: "bearer" });
+    render(<LoginPage />);
+    fillAndSubmit("demo", "demo-pass-123");
+    await waitFor(() =>
+      expect(routerMocks.push).toHaveBeenCalledWith("/dashboard"),
+    );
+    expect(routerMocks.push).not.toHaveBeenCalledWith(
+      "https://evil.example",
+    );
+  });
+
+  it("rejects protocol-relative //host next values → /dashboard", async () => {
+    gotoLogin("?next=//evil.example/phish");
+    stubFetch(200, { token_type: "bearer" });
+    render(<LoginPage />);
+    fillAndSubmit("demo", "demo-pass-123");
+    await waitFor(() =>
+      expect(routerMocks.push).toHaveBeenCalledWith("/dashboard"),
+    );
+  });
+
+  it("keeps the default /dashboard when no next param is present", async () => {
+    gotoLogin("");
+    stubFetch(200, { token_type: "bearer" });
+    render(<LoginPage />);
+    fillAndSubmit("demo", "demo-pass-123");
+    await waitFor(() =>
+      expect(routerMocks.push).toHaveBeenCalledWith("/dashboard"),
+    );
+  });
+});

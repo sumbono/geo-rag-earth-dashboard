@@ -19,6 +19,17 @@ vary only in component archetypes.
   primary content. The walkthrough GIF is the hero proof, not decoration.
   Knobs: hero split ratio, GIF frame width, which of the how-it-works steps
   lead.
+  **Two doors (amendment, 2026-12-20, user-approved direction):** the
+  landing's primary content is a pair of EQUAL product cards under a
+  slimmed hero (title + pitch + sandbox creds stay; the hero's action
+  buttons move onto the doors). Door 1 — Geo-RAG, proof = the walkthrough
+  GIF inside its card, CTA → `/login`. Door 2 — Land Analysis, proof = the
+  shipped first frame served at
+  `/api/analysis-assets/frames/frame_2026.webp` (public pre-login via the
+  `/api` proxy), CTA → `/login?next=/analysis`. Each door carries exactly
+  one solid accent CTA — the one-solid rule counts per door card, never a
+  third solid anywhere on the page. Existing testids (`demo-access-card`,
+  `gif-slot`) and copy blocks stay byte-stable.
 - **App pages (dashboard, login): Workbench-family application chrome** —
   toolbar row + main viewport + side panel; tokens carry the system.
   Knobs: panel width (300 px default), tab-strip voice. Login gets a

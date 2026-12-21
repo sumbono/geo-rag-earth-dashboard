@@ -5,13 +5,16 @@ mask, median-composite, LST (C2 L2 ST band is already USGS LST — Option A,
 no pylandtemp), classify built/green, accumulate per-governorate sum/count
 via rasterstats, resample into the year's display buffer, checkpoint.
 
-State (`<year>_state.npz`) holds BOTH the per-region accumulators AND the
-year's display buffer — a resume that restored only the sums would
-double-merge re-processed tiles into the buffer.
+State is a PER-TILE PARTIAL (`checkpoints/partials/<year>_<tile>.npz`):
+each worker processes one tile-year and atomically writes its own partial
+(the partial is the skip/resume key — resume = skip existing partials);
+merging sums/patches runs in sorted-partial order, so workers never share
+mutable state. A partial also carries a scene-set fingerprint: resume must
+not mix scene sets.
 
 Disk budget (D7/D11): the full 30 m country grid is never written; only
-accumulators (O(regions)), display buffers (~16 MB/year) and checkpoints
-live under out/.
+partials (O(regions) per tile-year), display buffers (~16 MB/year) and
+checkpoints live under out/.
 """
 
 from __future__ import annotations

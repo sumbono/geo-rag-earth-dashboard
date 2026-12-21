@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { ApiError, apiFetch } from "../../lib/api";
+import { safeNext } from "../../lib/auth";
 
 /**
  * Public login form (Task 16).
@@ -30,7 +31,9 @@ export default function LoginPage() {
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({ username, password }),
       });
-      router.push("/dashboard");
+      // Return-to (Plan 2 Task 10): validated same-site `?next=`, else the
+      // historical /dashboard default — open-redirect guard in safeNext().
+      router.push(safeNext(window.location.search));
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         setError("Invalid credentials");

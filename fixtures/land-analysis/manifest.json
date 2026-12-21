@@ -28,8 +28,12 @@
   2025,
   2026
  ],
- "generated_at": "2026-12-14T21:34:02.005297+00:00",
- "resolution_m": 30,
+ "generated_at": "2026-12-20T17:47:33.485338+00:00",
+ "source_resolution_m": 30,
+ "frame_size_px": [
+  2048,
+  1692
+ ],
  "sensors": [
   "landsat-5",
   "landsat-7",
@@ -54,7 +58,7 @@
   55.7,
   32.2
  ],
- "attribution": "Landsat: USGS; Boundaries: geoBoundaries (CC BY-SA 2.0)",
+ "attribution": "Landsat: USGS; Boundaries: geoBoundaries (CC BY-SA 2.0); GHSL: JRC (CC BY 4.0)",
  "not_used": "Google Earth Engine",
  "selection_method": "<=2 least-cloudy Landsat scenes per tile-year, dry-season (JJA) months sorted first; median composite of QA-cleared pixels",
  "known_limitations": [

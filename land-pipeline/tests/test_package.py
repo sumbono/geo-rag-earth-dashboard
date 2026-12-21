@@ -89,7 +89,15 @@ def test_manifest_schema_and_no_hardcoded_date(package_out):
                       "selection_method", "known_limitations"}
     assert m["years"] == list(range(2002, 2027))
     assert m["not_used"] == "Google Earth Engine"
+    # Plan 2 Task 11: honest resolution fields (source_resolution_m +
+    # frame_size_px replace the misleading resolution_m) and the GHSL
+    # attribution licensing ruling (user, 2026-12-20).
+    assert "resolution_m" not in m, "renamed to source_resolution_m"
+    assert m["source_resolution_m"] == 30
+    assert isinstance(m["frame_size_px"], list) and len(m["frame_size_px"]) == 2
+    assert all(isinstance(v, int) and v > 0 for v in m["frame_size_px"])
     assert "CC BY-SA 2.0" in m["attribution"]
+    assert "GHSL: JRC (CC BY 4.0)" in m["attribution"]
     assert isinstance(m["known_limitations"], list) and len(m["known_limitations"]) >= 4
     assert "composite" in m["selection_method"]   # metric named honestly
     w, s, e, n = m["frame_bounds"]
@@ -133,3 +141,30 @@ def test_shipped_artifacts_meet_budget_and_carry_stats():
     props = gj["features"][0]["properties"]
     assert {"mean_c", "warming_rate_c_per_yr", "null_years",
             "stats_year"} <= set(props)
+
+
+def test_shipped_manifest_checksums_and_honesty_fields():
+    """Plan 2 Task 11: every shipped checksum verifies, and the shipped
+    manifest carries the honest resolution fields + GHSL attribution ruling.
+
+    Red against the stale pre-regeneration manifest (resolution_m, no GHSL),
+    green after `--stage package` rewrites fixtures from the display buffers.
+    """
+    import hashlib
+
+    shipped = Path(__file__).resolve().parents[2] / "fixtures" / "land-analysis"
+    m = json.loads((shipped / "manifest.json").read_text())
+
+    # honesty/licensing fields (user rulings, 2026-12-20)
+    assert "resolution_m" not in m, "stale manifest: renamed to source_resolution_m"
+    assert m["source_resolution_m"] == 30
+    assert isinstance(m["frame_size_px"], list) and len(m["frame_size_px"]) == 2
+    assert "GHSL: JRC (CC BY 4.0)" in m["attribution"]
+
+    # the deferred minor: every checksum entry matches the shipped bytes
+    assert m["checksums"], "manifest must checksum its shipped files"
+    for rel, expected in sorted(m["checksums"].items()):
+        path = shipped / rel
+        assert path.is_file(), f"checksummed file missing: {rel}"
+        digest = f"sha256:{hashlib.sha256(path.read_bytes()).hexdigest()}"
+        assert digest == expected, f"checksum mismatch: {rel}"

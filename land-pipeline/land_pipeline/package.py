@@ -147,7 +147,10 @@ def run_package(cfg: PipelineConfig) -> Path:
         "aoi": "SAU",
         "years": list(cfg.years),
         "generated_at": datetime.now(UTC).isoformat(),
-        "resolution_m": 30,
+        # Honest fields (Plan 2 Task 11): the source pixels are 30 m; the
+        # shipped frames are display-grid sized — never conflate the two.
+        "source_resolution_m": 30,
+        "frame_size_px": [grid.width, grid.height],
         "sensors": sensors,
         "catalog": "planetarycomputer/landsat-c2-l2",
         "lst_method": LST_METHOD,
@@ -155,7 +158,9 @@ def run_package(cfg: PipelineConfig) -> Path:
         "baseline_years": list(cfg.baseline_years),
         "color_scale": color,
         "frame_bounds": list(grid.bounds_wgs84),
-        "attribution": f"Landsat: USGS; {ATTRIBUTION}",
+        # Licensing ruling (user, 2026-12-20): name GHSL/JRC alongside
+        # Landsat/USGS and geoBoundaries.
+        "attribution": f"Landsat: USGS; {ATTRIBUTION}; GHSL: JRC (CC BY 4.0)",
         "not_used": "Google Earth Engine",
         "selection_method": (
             "<=2 least-cloudy Landsat scenes per tile-year, dry-season "

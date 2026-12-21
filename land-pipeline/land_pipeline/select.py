@@ -1,9 +1,10 @@
 """Stage 2: select — per tile-year scene shortlist → out/selected_scenes.json.
 
 Sorts by dry-season preference (cfg.prefer_months) then cloud cover, caps at
-cfg.max_scenes_per_tile_year, and raises NoScenesError for any configured
-year that a manifest tile has zero scenes for — a silent gap would fabricate
-spatial coverage (no-fake-numbers rule).
+cfg.max_scenes_per_tile_year. NoScenesError is YEAR-GLOBAL: a configured
+year with zero scenes across the WHOLE manifest raises (tile="*") — per-tile
+gaps are normal and fill the spatial mosaic, but a year with no scenes at
+all would fabricate the time series (no-fake-numbers rule).
 """
 
 from __future__ import annotations

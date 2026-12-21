@@ -2,16 +2,19 @@ import Link from "next/link";
 
 /**
  * Public landing page — Workbench macrostructure (design.md): bordered nav →
- * asymmetric hero (title left / demo-card proof right) → walkthrough GIF
- * workbench band → one dark graphite "How it works" band → single-line
- * text-only footer. The preview slot carries the walkthrough GIF
- * (docs/demo.gif, Task 24), mirrored into public/ so the page serves it
- * statically.
+ * slimmed hero (title + pitch) → two equal product doors (the landing's
+ * primary content, design.md amendment 2026-12-20) → engineering band →
+ * one dark graphite "How it works" band → single-line text-only footer.
+ *
+ * Door 1 (Geo-RAG) carries the sandbox creds and the walkthrough GIF
+ * (moved here from the old preview band — testids and copy byte-stable);
+ * Door 2 (Land Analysis) proves itself with the shipped first frame served
+ * through the public /api proxy (works pre-login — Finding 1).
  */
 export default function Home() {
   return (
     <div className="landing">
-      {/* 1. bordered nav — GitHub link + ghost Log in; the hero owns the one solid accent */}
+      {/* 1. bordered nav — GitHub link + ghost Log in; the doors own the solid accents */}
       <header className="landing__nav">
         <div className="landing__nav-inner">
           <span className="landing__brand">Geo-RAG Earth Dashboard</span>
@@ -33,7 +36,8 @@ export default function Home() {
       </header>
 
       <main className="landing__main">
-        {/* 2. hero — two-column, title LEFT / proof RIGHT */}
+        {/* 2. slimmed hero — title + pitch; the action buttons and sandbox
+            creds now live on Door 1 (design.md two-doors amendment). */}
         <section className="hero">
           <div className="hero__copy">
             <h1>Geo-RAG Earth Dashboard</h1>
@@ -45,37 +49,95 @@ export default function Home() {
               them by relevance, and opens each hit on an interactive map with
               thumbnails, capture dates, and buoy telemetry alongside.
             </p>
-            <div className="hero__actions">
-              <Link className="button button--primary" href="/login">
-                Get started
-              </Link>
-              <Link className="button button--ghost" href="/login">
-                Log in
-              </Link>
-            </div>
           </div>
-
-          <aside className="demo-card" data-testid="demo-access-card">
-            <p className="demo-card__tagline">
-              Public sandbox — fixed sample of 100 Sentinel-2 chips (Red Sea,
-              single day) · full ingest pipeline included
-            </p>
-            <p className="demo-card__creds">
-              <span className="demo-card__field">
-                <span className="demo-card__label">Username</span>
-                <code className="demo-card__value">demo</code>
-              </span>
-              <span className="demo-card__field">
-                <span className="demo-card__label">Password</span>
-                <code className="demo-card__value">demo-pass-123</code>
-              </span>
-            </p>
-          </aside>
         </section>
 
-        {/* 2b. engineering band — the 60-second skim's skill story (P0/P1
+        {/* 2b. two doors — equal product cards, one solid accent each */}
+        <section className="doors" aria-label="Choose a product">
+          <article className="door" data-testid="door-geo-rag">
+            <div className="door__copy">
+              <h2 className="door__title">Geo-RAG — search the Red Sea coast</h2>
+              <p className="door__body">
+                Plain-English retrieval over Sentinel-2 scenes: ranked results
+                on an interactive map with thumbnails, capture dates, and buoy
+                telemetry alongside.
+              </p>
+              <aside className="demo-card" data-testid="demo-access-card">
+                <p className="demo-card__tagline">
+                  Public sandbox — fixed sample of 100 Sentinel-2 chips (Red Sea,
+                  single day) · full ingest pipeline included
+                </p>
+                <p className="demo-card__creds">
+                  <span className="demo-card__field">
+                    <span className="demo-card__label">Username</span>
+                    <code className="demo-card__value">demo</code>
+                  </span>
+                  <span className="demo-card__field">
+                    <span className="demo-card__label">Password</span>
+                    <code className="demo-card__value">demo-pass-123</code>
+                  </span>
+                </p>
+              </aside>
+              <div className="door__actions">
+                <Link className="button button--primary" href="/login">
+                  Get started
+                </Link>
+              </div>
+            </div>
+            <figure className="preview__slot" data-testid="gif-slot">
+              <img
+                className="preview__img"
+                src="/demo.gif"
+                alt="Walkthrough: log in, search for water, open a result in the detail panel, draw an area on the map, and read buoy telemetry"
+                width={800}
+                height={500}
+                loading="lazy"
+              />
+              <figcaption className="preview__label">
+                Search-to-map walkthrough
+              </figcaption>
+            </figure>
+          </article>
+
+          <article className="door" data-testid="door-land-analysis">
+            <div className="door__copy">
+              <h2 className="door__title">
+                Land Analysis — 25 years of surface heat across Saudi Arabia
+              </h2>
+              <p className="door__body">
+                A precomputed 2002–2026 Landsat surface-temperature composite
+                for the governorates: scrub the year on the map, rank regions,
+                follow one region&rsquo;s series, and read the method&rsquo;s
+                known limitations.
+              </p>
+              <div className="door__actions">
+                <Link
+                  className="button button--primary"
+                  href="/login?next=/analysis"
+                >
+                  Open the explorer
+                </Link>
+              </div>
+            </div>
+            <figure className="preview__slot door__proof">
+              <img
+                className="preview__img"
+                src="/api/analysis-assets/frames/frame_2026.webp"
+                alt="Land-analysis frame for 2026: surface temperature across Saudi Arabia"
+                width={2048}
+                height={1692}
+                loading="lazy"
+              />
+              <figcaption className="preview__label">
+                Surface heat · 2026 frame
+              </figcaption>
+            </figure>
+          </article>
+        </section>
+
+        {/* 3. engineering band — the 60-second skim's skill story (P0/P1
             Task 4). Text/CSS chips only: CSP img-src forbids external badge
-            images. Demo-video slot reserved for the owner's walkthrough. */}
+            images. */}
         <section className="stack" aria-label="How it's built">
           <div className="stack__inner">
             <p className="stack__pitch">
@@ -98,23 +160,6 @@ export default function Home() {
               Source &amp; architecture →
             </a>
           </div>
-        </section>
-
-        {/* 3. workbench band — the walkthrough GIF as hero proof */}
-        <section className="preview" aria-label="Product preview">
-          <figure className="preview__slot" data-testid="gif-slot">
-            <img
-              className="preview__img"
-              src="/demo.gif"
-              alt="Walkthrough: log in, search for water, open a result in the detail panel, draw an area on the map, and read buoy telemetry"
-              width={800}
-              height={500}
-              loading="lazy"
-            />
-            <figcaption className="preview__label">
-              Search-to-map walkthrough
-            </figcaption>
-          </figure>
         </section>
 
         {/* 4. the one dark graphite band — 3 steps + what-you-get line */}

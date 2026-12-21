@@ -6,8 +6,9 @@ USER="${GEO_USER:-demo}"; PASS="${GEO_PASS:-demo-pass-123}"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
 # 1) OpenAPI shape consistent 20/20 (was: alternating 10/11 paths).
-# Default is 12 post-Task-4 (/coverage added); override for older deploys.
-EXPECTED="${GEO_EXPECTED_PATHS:-12}"
+# Default is 17 post-Plan-2 (/coverage + five analysis GETs); override for
+# older deploys via GEO_EXPECTED_PATHS.
+EXPECTED="${GEO_EXPECTED_PATHS:-17}"
 for i in $(seq 1 20); do
   paths=$(curl -sf "$BASE/api/openapi.json" | python3 -c "import json,sys; print(len(json.load(sys.stdin)['paths']))")
   [ "$paths" = "$EXPECTED" ] || fail "openapi paths=$paths (expect $EXPECTED) on request $i"
@@ -36,5 +37,37 @@ code=$(curl -s -o /dev/null -w '%{http_code}' -H "Cookie: access_token=$ACCESS" 
 code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/search/polygon" \
   -H 'Content-Type: application/json' -d '{"polygon":[[38,21],[38.1,21],[38.1,21.1],[38,21]]}')
 [ "$code" != "404" ] || fail "polygon route 404 — old stack still serving"
+
+# 5) Analysis endpoints (Plan 2) — PUBLIC, deliberately no auth cookie:
+# precomputed data must be reachable cookie-free (the map image source and
+# the <video> player fetch same-origin without a session; spec D9 gated the
+# page, not the data).
+curl -sf "$BASE/api/analysis/meta" | python3 -c "
+import json, sys
+kl = json.load(sys.stdin)['known_limitations']
+assert isinstance(kl, list) and kl, 'known_limitations missing/empty'
+"
+REGIONS=$(curl -sf "$BASE/api/analysis/regions")
+RID=$(printf '%s' "$REGIONS" | python3 -c "
+import json, sys
+g = json.load(sys.stdin)
+assert len(g['features']) == 147, f\"regions={len(g['features'])}\"
+print(g['features'][0]['properties']['region_id'])
+")
+curl -sf "$BASE/api/analysis/ranking?year=2026&metric=mean_c" | python3 -c "
+import json, sys
+rows = json.load(sys.stdin)['rows']
+assert len(rows) == 147, f'ranking rows={len(rows)}'
+"
+curl -sf "$BASE/api/analysis/series?region_id=$RID" | python3 -c "
+import json, sys
+points = json.load(sys.stdin)['points']
+assert len(points) == 25, f'points={len(points)}'
+"
+curl -sf "$BASE/api/analysis/frames" | python3 -c "
+import json, sys
+frames = json.load(sys.stdin)['frames']
+assert len(frames) == 25, f'frames={len(frames)}'
+"
 
 echo "OK: single healthy stack"
