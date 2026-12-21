@@ -117,14 +117,6 @@ h3 {
   font-size: var(--text-md);
 }
 
-.hero__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-xs);
-  justify-content: flex-start;
-  margin-top: var(--space-lg);
-}
-
 /* --- two doors (design.md amendment 2026-12-20) — equal product cards,
        one solid accent CTA each; proof asset sits beside the copy --- */
 .doors {
@@ -280,13 +272,9 @@ input:focus-visible {
   outline-offset: 2px;
 }
 
-/* --- 3. workbench band — hairline-framed walkthrough GIF as hero proof --- */
-.preview {
-  max-width: var(--landing-max);
-  margin: var(--space-3xl) auto 0;
-  padding: 0 var(--space-md);
-}
-
+/* --- preview primitives (GIF/frame figure + label) — now rendered inside
+       the door cards; the old standalone .preview band was removed with the
+       two-doors rework --- */
 .preview__slot {
   display: flex;
   flex-direction: column;
