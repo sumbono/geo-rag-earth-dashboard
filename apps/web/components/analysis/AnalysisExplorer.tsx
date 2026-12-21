@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
   fetchFrames,
@@ -96,18 +97,44 @@ export default function AnalysisExplorer() {
     replaceUrlState({ year, region: selectedRegion });
   }, [year, selectedRegion, meta]);
 
+  // Nav chrome (deferred minor #2): the explorer is a destination, not a
+  // dead end — wordmark back to the landing (both doors), Dashboard link
+  // (Door 1's app), and a labelled current location. Renders on every path
+  // (loading/notice included) so there is always a way out.
+  const topbar = (
+    <header className="dash-header" style={styles.topbar}>
+      <Link href="/" className="dash-header__brand">
+        Geo-RAG Earth Dashboard
+      </Link>
+      <nav className="dash-header__actions" aria-label="Analysis">
+        <Link href="/dashboard" style={styles.topbarLink}>
+          Dashboard
+        </Link>
+        <span style={styles.topbarHere} aria-current="page">
+          Land Analysis
+        </span>
+      </nav>
+    </header>
+  );
+
   if (notice) {
     return (
-      <p role="status" style={styles.notice}>
-        {notice}
-      </p>
+      <div style={styles.shell}>
+        {topbar}
+        <p role="status" style={styles.notice}>
+          {notice}
+        </p>
+      </div>
     );
   }
   if (!meta || !regions || !frames || year === null) {
     return (
-      <p role="status" style={styles.notice}>
-        Loading land analysis…
-      </p>
+      <div style={styles.shell}>
+        {topbar}
+        <p role="status" style={styles.notice}>
+          Loading land analysis…
+        </p>
+      </div>
     );
   }
 
@@ -119,36 +146,39 @@ export default function AnalysisExplorer() {
 
   return (
     <div style={styles.shell}>
-      <div style={styles.mapWrap}>
-        <AnalysisMap
-          frameUrl={frameUrl}
-          frameBounds={meta.frame_bounds}
-          regions={regions}
-          onRegionClick={setSelectedRegion}
-        />
-        <div style={styles.scrubberOverlay}>
-          <YearScrubber
-            years={meta.years}
-            year={year}
-            onYearChange={setYear}
-            playing={playing}
-            onPlayingChange={setPlaying}
+      {topbar}
+      <div style={styles.body}>
+        <div style={styles.mapWrap}>
+          <AnalysisMap
+            frameUrl={frameUrl}
+            frameBounds={meta.frame_bounds}
+            regions={regions}
+            onRegionClick={setSelectedRegion}
           />
+          <div style={styles.scrubberOverlay}>
+            <YearScrubber
+              years={meta.years}
+              year={year}
+              onYearChange={setYear}
+              playing={playing}
+              onPlayingChange={setPlaying}
+            />
+          </div>
         </div>
+        <aside style={styles.side} aria-label="Analysis panels">
+          {committedYear !== null && (
+            <RankingsPanel
+              year={committedYear}
+              onSelect={setSelectedRegion}
+              selectedRegionId={selectedRegion}
+            />
+          )}
+          <SeriesChart regionId={selectedRegion} />
+          <RegionDetail region={selectedProps} />
+          <MethodPanel meta={meta} />
+          <AnimationPlayer animationUrl={frames.animation_url ?? null} />
+        </aside>
       </div>
-      <aside style={styles.side} aria-label="Analysis panels">
-        {committedYear !== null && (
-          <RankingsPanel
-            year={committedYear}
-            onSelect={setSelectedRegion}
-            selectedRegionId={selectedRegion}
-          />
-        )}
-        <SeriesChart regionId={selectedRegion} />
-        <RegionDetail region={selectedProps} />
-        <MethodPanel meta={meta} />
-        <AnimationPlayer animationUrl={frames.animation_url ?? null} />
-      </aside>
     </div>
   );
 }
@@ -157,10 +187,22 @@ const styles: Record<string, React.CSSProperties> = {
   shell: {
     position: "relative",
     display: "flex",
+    flexDirection: "column",
     width: "100%",
     height: "calc(100vh - 56px)",
     background: "#0f172a",
   },
+  topbar: {
+    margin: 0,
+    padding: "8px 16px",
+    borderBottom: "1px solid #1e293b",
+    background: "#0f172a",
+    color: "#e2e8f0",
+    flexShrink: 0,
+  },
+  topbarLink: { color: "#38bdf8", fontSize: 13 },
+  topbarHere: { color: "#94a3b8", fontSize: 13, fontWeight: 600 },
+  body: { display: "flex", flex: 1, minHeight: 0, width: "100%" },
   mapWrap: { position: "relative", flex: 1, minWidth: 0 },
   side: {
     width: 340,
